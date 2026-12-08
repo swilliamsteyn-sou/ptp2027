@@ -1,0 +1,66 @@
+/* Halaman User & Hak Akses — kelola pengguna, peran, cakupan, reset sandi, matriks hak akses. */
+var PERAN_OPSI = [{ id: 'SUPER_ADMIN', nama: 'Super Admin' }, { id: 'ADMIN_REGIONAL', nama: 'Admin Regional' }, { id: 'ADMIN_CABANG', nama: 'Admin Cabang' }, { id: 'KAPAL', nama: 'Kapal' }];
+Router.daftar('pengguna', {
+  judul: 'User & Hak Akses', kerangka: 'tabel',
+  muat: function () { return [['user.list', {}]]; },
+  render: function (ctx) {
+    var st = ctx.st, self = this;
+    return Q('user.list', {}).then(function (rows) {
+      if (ctx.basi()) return;
+      var q = (st.q || '').toLowerCase(), daftar = rows.filter(function (u) { return (!st.peran || u.peran === st.peran) && (!q || (u.nama + ' ' + u.email).toLowerCase().indexOf(q) > -1); });
+      var cakupan = function (u) { return u.peran === 'SUPER_ADMIN' ? 'Global' : u.peran === 'ADMIN_REGIONAL' ? namaRef('regional', u.idRegional) : u.peran === 'ADMIN_CABANG' ? 'Cabang ' + namaRef('cabang', u.idCabang) : 'KMP. ' + namaRef('kapal', u.idKapal); };
+      var html = '<div class="kepala"><div><h1>User & Hak Akses</h1><p>Akun masuk aplikasi beserta peran dan cakupan datanya.</p></div><div class="aksi"><button class="btn primer" data-aksi="tambah">' + ikon('plus', 'k') + 'Tambah Pengguna</button></div></div>';
+      html += '<div class="grid g-dash2"><section class="kartu"><div class="filter"><div class="fld lebar"><label>Cari</label><div class="cari">' + ikon('search', 'k') + '<input class="inp" data-f="q" type="search" placeholder="Nama atau email…" value="' + esc(st.q || '') + '"></div></div>' +
+        '<div class="fld"><label>Peran</label><select class="inp" data-f="peran">' + opsi(PERAN_OPSI, st.peran, 'Semua peran') + '</select></div></div>' +
+        (daftar.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Pengguna</th><th>Peran</th><th>Cakupan</th><th>No. WA</th><th>Terakhir masuk</th><th>Status</th><th></th></tr></thead><tbody>' +
+          daftar.map(function (u) {
+            return '<tr><td class="utama-sel">' + esc(u.nama) + '<div class="sub-sel">' + esc(u.email) + '</div></td><td>' + pilPeran(u.peran, (PERAN_OPSI.filter(function (p) { return p.id === u.peran; })[0] || {}).nama) + '</td><td>' + esc(cakupan(u)) + '</td>' +
+              '<td class="num">' + esc(u.noWA || '-') + '</td><td class="num">' + (u.terakhirMasuk ? fmt.waktu(u.terakhirMasuk) : '<span class="sub-sel">belum pernah</span>') + (u.harusGanti ? '<div class="sub-sel">sandi sementara</div>' : '') + '</td>' +
+              '<td><label class="saklar" title="' + (u.aktif ? 'Nonaktifkan' : 'Aktifkan') + '"><input type="checkbox" data-status="' + esc(u.id) + '"' + (u.aktif ? ' checked' : '') + '><span class="sub-sel">' + (u.aktif ? 'Aktif' : 'Nonaktif') + '</span></label></td>' +
+              '<td class="aksi"><button class="btn-aksi" data-ubah="' + esc(u.id) + '" title="Ubah">' + ikon('pencil', 'k') + '</button><button class="btn-aksi" data-reset="' + esc(u.id) + '" title="Reset kata sandi">' + ikon('key', 'k') + '</button></td></tr>';
+          }).join('') + '</tbody></table></div><div class="paging"><span>' + daftar.length + ' dari ' + rows.length + ' pengguna</span></div>'
+          : kosong('Belum ada pengguna', 'Tambahkan admin cabang, admin regional, atau petugas kapal.', '<button class="btn primer" data-aksi="tambah">' + ikon('plus') + 'Tambah pengguna</button>')) + '</section>' + self.matriks() + '</div>';
+      ctx.el.innerHTML = html;
+      ctx.on('change', 'select[data-f]', function (e, t) { st[t.dataset.f] = t.value; Router.tampilkan({ diam: true }); });
+      ctx.on('input', 'input[data-f="q"]', debounce(function (e) { st.q = e.target.value; Router.tampilkan({ diam: true }).then(function () { var i = $('input[data-f="q"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 250));
+      ctx.aksi('tambah', function () { self.form(null); });
+      ctx.on('click', '[data-ubah]', function (e, t) { self.form(rows.filter(function (u) { return u.id === t.dataset.ubah; })[0]); });
+      ctx.on('click', '[data-reset]', function (e, t) {
+        var u = rows.filter(function (x) { return x.id === t.dataset.reset; })[0];
+        konfirmasi({ judul: 'Reset kata sandi ' + u.nama + '?', pesan: 'Kata sandi sementara baru dibuat dan semua sesi ' + esc(u.nama) + ' diakhiri.', ok: 'Reset' }).then(function (k) { if (k) T('user.reset_sandi', { id: u.id }).then(function (x) { self.tampilSandi(u.email, x.sandiSementara, x.pesan); }, galat); });
+      });
+      ctx.on('change', '[data-status]', function (e, t) {
+        T('user.status', { id: t.dataset.status, aktif: t.checked }).then(function (x) { toast('sukses', x.pesan); Router.muatUlang(); }, function (er) { t.checked = !t.checked; galat(er); });
+      });
+    });
+  },
+  matriks: function () {
+    var baris = [['Dashboard & monitoring', 'Global', 'Regionalnya', 'Cabangnya', 'Kapalnya'], ['Input laporan', '✓', '✓', '✓', 'Kapalnya'], ['Ubah/hapus laporan terkirim', '✓ (tercatat)', '—', '—', '—'],
+      ['Master Kapal', '✓', 'Regionalnya', 'Cabangnya', '—'], ['Master lain & pengguna', '✓', '—', '—', '—'], ['Audit log & pengaturan', '✓', '—', '—', '—']];
+    return '<section class="kartu"><div class="kk"><h2>' + ikon('shield') + 'Matriks Hak Akses</h2></div><div class="tblwrap"><table class="tbl ringkas matriks"><thead><tr><th>Fitur</th><th>Super</th><th>Regional</th><th>Cabang</th><th>Kapal</th></tr></thead><tbody>' +
+      baris.map(function (b) { return '<tr>' + b.map(function (x, i) { return '<td' + (i ? ' style="font-size:12px"' : '') + '>' + (x === '✓' ? '<span style="color:var(--sukses)">' + ikon('check', 'k') + '</span>' : x === '—' ? '<span style="color:var(--redup)">—</span>' : esc(x)) + '</td>'; }).join('') + '</tr>'; }).join('') +
+      '</tbody></table></div><p style="margin:0;padding:12px 16px;font-size:12px;color:var(--teks-2)">Hak akses diperiksa di server pada setiap permintaan. Laporan terkirim terkunci bagi pengguna Kapal.</p></section>';
+  },
+  form: function (u) {
+    u = u || { peran: 'KAPAL' }; var self = this;
+    var isi = '<div class="g-form"><div class="fld"><label for="u_nama">Nama <span class="wajib">*</span></label><input class="inp" id="u_nama" name="nama" value="' + esc(u.nama || '') + '"></div>' +
+      '<div class="fld"><label for="u_email">Email <span class="wajib">*</span></label><input class="inp" id="u_email" name="email" type="email" value="' + esc(u.email || '') + '"><small class="bantu">Dipakai untuk masuk aplikasi.</small></div>' +
+      '<div class="fld"><label for="u_peran">Peran <span class="wajib">*</span></label><select class="inp" id="u_peran" name="peran">' + opsi(PERAN_OPSI, u.peran) + '</select></div>' +
+      '<div class="fld"><label for="u_noWA">No. WhatsApp</label><input class="inp" id="u_noWA" name="noWA" inputmode="tel" placeholder="0812xxxxxxx" value="' + esc(u.noWA || '') + '"><small class="bantu">Untuk notifikasi WA (opsional).</small></div>' +
+      '<div class="fld" data-cak="ADMIN_REGIONAL"><label for="u_reg">Regional <span class="wajib">*</span></label><select class="inp" id="u_reg" name="idRegional">' + opsi(ref('regional'), u.idRegional, 'Pilih regional') + '</select></div>' +
+      '<div class="fld" data-cak="ADMIN_CABANG"><label for="u_cab">Cabang <span class="wajib">*</span></label><select class="inp" id="u_cab" name="idCabang">' + opsi(ref('cabang'), u.idCabang, 'Pilih cabang') + '</select></div>' +
+      '<div class="fld" data-cak="KAPAL"><label for="u_kap">Kapal <span class="wajib">*</span></label><select class="inp" id="u_kap" name="idKapal">' + opsi(ref('kapal').map(function (k) { return { id: k.id, nama: 'KMP. ' + k.nama + ' (' + namaRef('cabang', k.idCabang) + ')' }; }), u.idKapal, 'Pilih kapal') + '</select></div></div>' +
+      (!u.id ? '<div class="peringatan info">' + ikon('key') + '<span>Kata sandi sementara dibuat otomatis dan tampil sekali setelah disimpan. Pengguna wajib menggantinya saat masuk pertama.</span></div>' : '');
+    modal({ judul: u.id ? 'Ubah pengguna' : 'Tambah pengguna', isi: isi, lebar: true, saatBuka: function (m) {
+      var atur = function () { var p = $('[name=peran]', m.badan).value; $$('[data-cak]', m.badan).forEach(function (e) { e.hidden = e.dataset.cak !== p; }); };
+      $('[name=peran]', m.badan).addEventListener('change', atur); atur();
+    }, tombol: [{ teks: 'Batal', kelas: 'netral' }, { teks: 'Simpan', kelas: 'primer', aksi: function (m) {
+      var d = nilaiForm(m.badan); d.id = u.id;
+      return T('user.simpan', { data: d }).then(function (x) { Router.muatUlang(); if (x.sandiSementara) self.tampilSandi(d.email, x.sandiSementara, x.pesan); else toast('sukses', x.pesan); });
+    } }] });
+  },
+  tampilSandi: function (email, sandi, pesan) {
+    modal({ judul: 'Kata sandi sementara', tanpaFokus: true, isi: '<div class="peringatan waspada">' + ikon('alert') + '<span>' + esc(pesan) + '</span></div><dl class="dl"><div><dt>Email</dt><dd>' + esc(email) + '</dd></div><div><dt>Kata sandi</dt><dd class="mono" style="font-size:16px">' + esc(sandi) + '</dd></div></dl>',
+      tombol: [{ teks: ikon('file', 'k') + 'Salin', kelas: 'netral', aksi: function () { try { navigator.clipboard.writeText('Email: ' + email + '\nKata sandi: ' + sandi); toast('sukses', 'Tersalin.'); } catch (e) { } return false; } }, { teks: 'Sudah dicatat', kelas: 'primer' }] });
+  }
+});
