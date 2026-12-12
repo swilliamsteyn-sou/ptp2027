@@ -9,12 +9,12 @@ Router.daftar('audit', {
     var st = ctx.st, p = this.muat()[0][1];
     return Q('audit.list', p).then(function (d) {
       if (ctx.basi()) return;
-      var th = +periodeKini().slice(0, 4), warnaAksi = function (a) { return /HAPUS|NONAKTIF|RESET|RAHASIA|BLAST_STOP/.test(a) ? 'bahaya' : /KOREKSI|UBAH/.test(a) ? 'waspada' : /LOGIN|LOGOUT/.test(a) ? 'info' : 'sukses'; };
+      var th = +periodeKini().slice(0, 4), warnaAksi = function (a) { return /HAPUS|NONAKTIF|RESET|RAHASIA|BLAST_STOP|TOLAK/.test(a) ? 'bahaya' : /KOREKSI|UBAH|HITUNG_ULANG/.test(a) ? 'waspada' : /LOGIN|LOGOUT/.test(a) ? 'info' : 'sukses'; };
       var html = '<div class="kepala"><div><h1>Audit Log</h1><p>Jejak login, koreksi, penghapusan, dan perubahan data. Nilai rahasia selalu disamarkan.</p></div></div><section class="kartu"><div class="filter">' +
         '<div class="fld"><label>Tahun</label><select class="inp" data-f="tahun">' + [th, th - 1, th - 2].map(function (y) { return '<option' + (String(y) === String(p.tahun) ? ' selected' : '') + '>' + y + '</option>'; }).join('') + '</select></div>' +
         '<div class="fld"><label>Aksi</label><select class="inp" data-f="aksi"><option value="">Semua aksi</option>' + d.daftarAksi.map(function (a) { return '<option' + (a === p.aksi ? ' selected' : '') + '>' + esc(a) + '</option>'; }).join('') + '</select></div>' +
         '<div class="fld lebar"><label>Cari</label><div class="cari">' + ikon('search', 'k') + '<input class="inp" data-f="q" type="search" placeholder="Nama, objek, ringkasan…" value="' + esc(p.q) + '"></div></div></div>' +
-        (d.rows.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Objek</th><th>Ringkasan</th><th></th></tr></thead><tbody>' +
+        (d.rows.length ? '<div class="tblwrap beku"><table class="tbl"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aksi</th><th>Objek</th><th>Ringkasan</th><th></th></tr></thead><tbody>' +
           d.rows.map(function (r, i) {
             return '<tr><td class="num">' + fmt.waktu(r.waktu) + '</td><td class="utama-sel">' + esc(r.nama) + '<div>' + pilPeran(r.peran) + '</div></td><td><span class="pil ' + warnaAksi(r.aksi) + '">' + esc(r.aksi) + '</span></td><td>' + esc(r.objek) + '<div class="sub-sel mono">' + esc(r.idObjek) + '</div></td><td>' + esc(r.ringkasan) + '</td>' +
               '<td class="aksi">' + (r.detail ? '<button class="btn-aksi" data-detail="' + i + '" title="Lihat detail">' + ikon('eye', 'k') + '</button>' : '') + '</td></tr>' + (r.detail ? '<tr hidden data-baris="' + i + '"><td colspan="6">' + diffHtml(r.detail) + '</td></tr>' : '');
@@ -57,6 +57,7 @@ Router.daftar('pengaturan', {
         sibuk(b, T('setelan.simpan', { data: v })).then(function (x) { toast('sukses', x.pesan); Sesi.muatBoot().then(function () { App.gambarHeader(); }); }, function (er) { if (er.fields) galatForm(f, er.fields); galat(er); });
       });
       ctx.aksi('cache', function (b) { sibuk(b, T('sistem.cache', {})).then(function (x) { toast('sukses', x.pesan); Router.muatUlang(true); }, galat); });
+      ctx.aksi('hitung-ulang', function (b) { self.jalankanHitungUlang(ctx, b); });
       ctx.aksi('pindai', function (b) { self.pindai(ctx, b); });
       ctx.aksi('impor', function (b) { self.impor(ctx, b); });
     });
@@ -67,11 +68,34 @@ Router.daftar('pengaturan', {
     var jam = function (k) { var v = (u[k] || {}).nilai; var o = ''; for (var i = 0; i < 24; i++) o += '<option value="' + i + '"' + (String(i) === String(v) ? ' selected' : '') + '>' + ('0' + i).slice(-2) + ':00</option>'; return '<select class="inp" id="s_' + k + '" name="' + k + '">' + o + '</select>'; };
     return '<form id="fUmum" class="grid" style="gap:16px" novalidate><section class="kartu"><div class="kk"><h3>Identitas</h3></div><div class="ki g-form">' + f('NAMA_PERUSAHAAN', 'Nama perusahaan', inp('NAMA_PERUSAHAAN')) + f('SUBJUDUL', 'Subjudul dashboard', inp('SUBJUDUL')) +
       f('APP_URL', 'Alamat situs aplikasi', inp('APP_URL'), 'Mis. https://username.github.io/ptp2027 — dipakai sebagai tautan di pesan WA.') + '</div></section>' +
-      '<section class="kartu"><div class="kk"><h3>Parameter perhitungan & validasi</h3></div><div class="ki g-form">' + f('TOLERANSI_FO_PERSEN', 'Toleransi FO/jam (%)', inp('TOLERANSI_FO_PERSEN', 1)) +
+      '<section class="kartu"><div class="kk"><h3>Parameter perhitungan & validasi</h3></div><div class="ki g-form">' + f('TOLERANSI_FO_PERSEN', 'Toleransi BOROS (% di atas standar)', inp('TOLERANSI_FO_PERSEN', 1)) +
+      f('ANOMALI_BATAS_PERSEN', 'Batas ANOMALI (% dari standar)', inp('ANOMALI_BATAS_PERSEN', 1), 'FO/jam di bawah persen ini dari standar kapal — atau ROB/pemakaian FO nol/negatif — ditandai ANOMALI dan wajib diberi Remarks. Bawaan 50.') +
       f('TOLERANSI_JAM_MASA_DEPAN', 'Toleransi jam tiba (menit)', inp('TOLERANSI_JAM_MASA_DEPAN', 1)) +
       f('ZONA_BAWAAN', 'Zona waktu bawaan cabang', '<select class="inp" id="s_ZONA_BAWAAN" name="ZONA_BAWAAN">' + ['WIB', 'WITA', 'WIT'].map(function (z) { return '<option' + ((u.ZONA_BAWAAN || {}).nilai === z ? ' selected' : '') + '>' + z + '</option>'; }).join('') + '</select>') + '</div></section>' +
       '<section class="kartu"><div class="kk"><h3>Jadwal notifikasi harian</h3></div><div class="ki g-form">' + f('JAM_REKAP_HARIAN', 'Jam rekap harian', jam('JAM_REKAP_HARIAN')) + f('JAM_PENGINGAT', 'Jam pengingat belum lapor', jam('JAM_PENGINGAT')) + '</div></section>' +
-      '<div class="bilah-aksi"><button type="button" class="btn primer" data-aksi="simpan-umum">' + ikon('check', 'k') + 'Simpan Perubahan</button></div></form>';
+      '<div class="bilah-aksi"><button type="button" class="btn primer" data-aksi="simpan-umum">' + ikon('check', 'k') + 'Simpan Perubahan</button></div></form>' + this.hitungUlang();
+  },
+  hitungUlang: function () {
+    var p = periodeKini(), awal = p.slice(0, 4) + '-01';
+    return '<section class="kartu" style="margin-top:16px"><div class="kk"><h3>' + ikon('refresh') + ' Hitung ulang laporan terkirim</h3></div><div class="ki" style="display:grid;gap:14px">' +
+      '<div class="peringatan info">' + ikon('info') + '<span>Rumus v1.1.0 (Sailing = Unberth → Arr Time, Standby = SBE→Unberth + Arr→Berth/FWE, status BOROS/ANOMALI) berlaku otomatis untuk laporan baru. Jalankan ini sekali setelah memperbarui aplikasi atau mengubah batas/toleransi agar laporan lama ikut dihitung ulang. Data yang Anda isi tidak berubah, hanya kolom hasil hitung.</span></div>' +
+      '<div class="g-form"><div class="fld"><label for="hu_dari">Dari bulan</label><select class="inp" id="hu_dari">' + opsiPeriode(awal, 36) + '</select></div><div class="fld"><label for="hu_sampai">Sampai bulan</label><select class="inp" id="hu_sampai">' + opsiPeriode(p, 36) + '</select></div></div>' +
+      '<div class="bilah-aksi"><button class="btn garis" data-aksi="hitung-ulang">' + ikon('refresh', 'k') + 'Hitung ulang</button></div><div id="hasilHU" aria-live="polite"></div></div></section>';
+  },
+  jalankanHitungUlang: function (ctx, b) {
+    var dari = $('#hu_dari', ctx.el).value, sampai = $('#hu_sampai', ctx.el).value, h = $('#hasilHU', ctx.el), daftar = [];
+    if (sampai < dari) { var t = dari; dari = sampai; sampai = t; }
+    for (var x = dari, i = 0; x <= sampai && i < 36; x = geserBulan(x, 1), i++) daftar.push(x);
+    var tot = { lap: 0, ubah: 0 }, n = 0; b.classList.add('sibuk');
+    var baris = {}; h.innerHTML = '<div class="tblwrap"><table class="tbl ringkas"><thead><tr><th>Bulan</th><th class="num">Laporan</th><th class="num">Diperbarui</th></tr></thead><tbody>' + daftar.map(function (x) { return '<tr><td>' + fmt.periode(x) + '</td><td class="num" data-l="' + x + '">…</td><td class="num" data-u="' + x + '"><span class="sub-sel">menunggu</span></td></tr>'; }).join('') + '</tbody></table></div>';
+    var lanjut = function () {
+      if (n >= daftar.length) { b.classList.remove('sibuk'); toast('sukses', 'Selesai: ' + fmt.angka(tot.ubah) + ' dari ' + fmt.angka(tot.lap) + ' laporan diperbarui.'); Data.hapusSemua(); return Router.muatUlang(true); }
+      var pr = daftar[n], u = $('[data-u="' + pr + '"]', h); if (u) u.innerHTML = '<span class="pil info">memproses…</span>';
+      T('laporan.hitungulang', { periode: pr }, { batasMs: 240000 }).then(function (x) {
+        tot.lap += x.laporan; tot.ubah += x.berubah; var l = $('[data-l="' + pr + '"]', h); if (l) l.textContent = fmt.angka(x.laporan); if (u) u.textContent = fmt.angka(x.berubah); n++; lanjut();
+      }, function (er) { b.classList.remove('sibuk'); if (u) u.innerHTML = '<span class="pil bahaya">gagal</span>'; galat(er); });
+    };
+    lanjut();
   },
   sistem: function (d) {
     var s = d.sistem;

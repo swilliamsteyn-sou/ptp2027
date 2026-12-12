@@ -37,7 +37,7 @@ var Muat = { n: 0, t: null,
 /* ---------------- klien API ---------------- */
 var BACA = {};
 function aksiBaca(daftar) { daftar.split(/\s+/).forEach(function (a) { if (a) BACA[a] = 1; }); }
-aksiBaca('auth.boot dash.data monitor.data laporan.list laporan.get laporan.prev laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai');
+aksiBaca('auth.boot dash.data monitor.data laporan.list laporan.get laporan.prev laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai auth.opsidaftar profil.foto');
 function ApiError(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; }
 ApiError.prototype = Object.create(Error.prototype);
 
@@ -184,7 +184,7 @@ var Sesi = {
   muatBoot: function () { return API.panggil('auth.boot', {}).then(function (b) { Sesi.terapkanBoot(b); return b; }); },
   hapus: function () {
     Data.hapusSemua();
-    try { localStorage.removeItem('ptp_token'); localStorage.removeItem('ptp_me'); if (this.uid) localStorage.removeItem('ptp_boot_' + this.uid); } catch (e) { }
+    try { localStorage.removeItem('ptp_token'); localStorage.removeItem('ptp_me'); if (this.uid) { localStorage.removeItem('ptp_boot_' + this.uid); localStorage.removeItem('ptp_foto_' + this.uid); } } catch (e) { }
     API.token = ''; this.me = null; this.boot = null; this.uid = ''; HST = {};
   },
   berakhir: function (pesan) { if (!this.me) return; this.hapus(); App.tampilMasuk(pesan || 'Sesi berakhir. Silakan masuk kembali.'); },
@@ -208,10 +208,10 @@ var Router = {
     var r = this.urai(), def = Halaman[r.id], wadah = $('#isi'); if (!wadah) return;
     if (!def || (def.menu !== false && !Sesi.boleh(def.menu || r.id))) { r = { id: 'dashboard', sub: [], q: {} }; def = Halaman.dashboard; if (location.hash !== '#/dashboard') history.replaceState(null, '', '#/dashboard'); }
     var seq = ++this.seq, self = this, gulir = o.diam ? window.scrollY : 0;
-    this.kini = r; App.tandaiMenu(r.id); document.title = (def.judul || 'PTP') + ' — PORT TO PORT REPORT 2027';
+    this.kini = r; App.tandaiMenu(r.id); document.title = (def.judul || 'PTP') + ' — PORT TO PORT REPORT 2027'; App.setJudulHal(def.judul);
     var el = document.createElement('div'); el.className = 'isi-hal';
     var nanti = [];
-    var ctx = { el: el, id: r.id, sub: r.sub, q: r.q, seq: seq, st: (HST[r.id] = HST[r.id] || {}),
+    var ctx = { el: el, id: r.id, sub: r.sub, q: r.q, seq: seq, st: (HST[r.id] = HST[r.id] || {}), ulang: !!(o.diam || o.redup),
       basi: function () { return seq !== self.seq; },
       nanti: function (fn) { nanti.push(fn); },
       on: function (ev, sel, fn) { el.addEventListener(ev, function (e) { var t = e.target.closest(sel); if (t && el.contains(t)) fn(e, t); }); },
@@ -315,7 +315,7 @@ function kerangka(jenis) {
 function pilStatus(s) {
   return s === 'TERKIRIM' ? '<span class="pil sukses">' + ikon('check', 'k') + 'Terkirim</span>' : s === 'DRAFT' ? '<span class="pil draft">Draft</span>' : '<span class="pil draft">' + esc(s) + '</span>';
 }
-function pilFO(s) { return s === 'BOROS' ? '<span class="pil bahaya">' + ikon('alert', 'k') + 'Boros</span>' : s === 'NORMAL' ? '<span class="pil sukses">Normal</span>' : s === 'WASPADA' ? '<span class="pil waspada">Waspada</span>' : s === 'EFISIEN' ? '<span class="pil sukses">Efisien</span>' : '<span class="sub-sel">-</span>'; }
+function pilFO(s) { return s === 'ANOMALI' ? '<span class="pil anomali">' + ikon('alert', 'k') + 'Anomali</span>' : s === 'BOROS' ? '<span class="pil bahaya">' + ikon('alert', 'k') + 'Boros</span>' : s === 'NORMAL' ? '<span class="pil sukses">Normal</span>' : s === 'WASPADA' ? '<span class="pil waspada">Waspada</span>' : s === 'EFISIEN' ? '<span class="pil sukses">Efisien</span>' : '<span class="sub-sel">-</span>'; }
 function pilPeran(p, label) { return '<span class="pil kecil r-' + esc(p) + '">' + esc((label || p || '').replace('_', ' ')).toUpperCase() + '</span>'; }
 function paging(total, hal, per) {
   var n = Math.max(1, Math.ceil(total / per)), b = '';

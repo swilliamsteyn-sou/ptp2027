@@ -7,16 +7,24 @@ Router.daftar('pengguna', {
     var st = ctx.st, self = this;
     return Q('user.list', {}).then(function (rows) {
       if (ctx.basi()) return;
-      var q = (st.q || '').toLowerCase(), daftar = rows.filter(function (u) { return (!st.peran || u.peran === st.peran) && (!q || (u.nama + ' ' + u.email).toLowerCase().indexOf(q) > -1); });
+      var menunggu = rows.filter(function (u) { return u.status === 'MENUNGGU'; }).sort(function (a, b) { return String(a.dibuat).localeCompare(String(b.dibuat)); });
+      var q = (st.q || '').toLowerCase(), daftar = rows.filter(function (u) { return u.status !== 'MENUNGGU' && (!st.peran || u.peran === st.peran) && (!st.status || (st.status === 'DITOLAK' ? u.status === 'DITOLAK' : u.status !== 'DITOLAK')) && (!q || (u.nama + ' ' + u.email).toLowerCase().indexOf(q) > -1); });
       var cakupan = function (u) { return u.peran === 'SUPER_ADMIN' ? 'Global' : u.peran === 'ADMIN_REGIONAL' ? namaRef('regional', u.idRegional) : u.peran === 'ADMIN_CABANG' ? 'Cabang ' + namaRef('cabang', u.idCabang) : 'KMP. ' + namaRef('kapal', u.idKapal); };
       var html = '<div class="kepala"><div><h1>User & Hak Akses</h1><p>Akun masuk aplikasi beserta peran dan cakupan datanya.</p></div><div class="aksi"><button class="btn primer" data-aksi="tambah">' + ikon('plus', 'k') + 'Tambah Pengguna</button></div></div>';
-      html += '<div class="grid g-dash2"><section class="kartu"><div class="filter"><div class="fld lebar"><label>Cari</label><div class="cari">' + ikon('search', 'k') + '<input class="inp" data-f="q" type="search" placeholder="Nama atau email…" value="' + esc(st.q || '') + '"></div></div>' +
-        '<div class="fld"><label>Peran</label><select class="inp" data-f="peran">' + opsi(PERAN_OPSI, st.peran, 'Semua peran') + '</select></div></div>' +
-        (daftar.length ? '<div class="tblwrap"><table class="tbl"><thead><tr><th>Pengguna</th><th>Peran</th><th>Cakupan</th><th>No. WA</th><th>Terakhir masuk</th><th>Status</th><th></th></tr></thead><tbody>' +
+      if (menunggu.length) html += '<section class="kartu menunggu" style="margin-bottom:16px"><div class="kk tanpa-garis"><h2>' + ikon('usercheck') + 'Menunggu Persetujuan</h2><span class="pil waspada">' + menunggu.length + ' pendaftar</span></div><div class="ki" style="display:grid;gap:10px">' +
+        menunggu.map(function (u) {
+          return '<div class="menunggu-baris"><div class="isi"><b>' + esc(u.nama) + '</b> ' + pilPeran(u.peran, (PERAN_OPSI.filter(function (p) { return p.id === u.peran; })[0] || {}).nama) +
+            '<div class="sub-sel">' + esc(u.email) + (u.noWA ? ' · ' + esc(u.noWA) : '') + '</div><div class="sub-sel">' + esc(cakupan(u)) + ' · mendaftar ' + fmt.waktu(u.dibuat) + '</div></div>' +
+            '<div class="aksi"><button class="btn primer kecil" data-setuju="' + esc(u.id) + '">' + ikon('check', 'k') + 'Setujui</button><button class="btn garis kecil" data-tolak="' + esc(u.id) + '" style="color:var(--bahaya)">' + ikon('xc', 'k') + 'Tolak</button></div></div>';
+        }).join('') + '</div></section>';
+      html += '<div class="grid g-pengguna"><section class="kartu"><div class="filter"><div class="fld lebar"><label>Cari</label><div class="cari">' + ikon('search', 'k') + '<input class="inp" data-f="q" type="search" placeholder="Nama atau email…" value="' + esc(st.q || '') + '"></div></div>' +
+        '<div class="fld"><label>Peran</label><select class="inp" data-f="peran">' + opsi(PERAN_OPSI, st.peran, 'Semua peran') + '</select></div>' +
+        '<div class="fld"><label>Status akun</label><select class="inp" data-f="status"><option value="">Aktif &amp; nonaktif</option><option value="DITOLAK"' + (st.status === 'DITOLAK' ? ' selected' : '') + '>Pendaftaran ditolak</option></select></div></div>' +
+        (daftar.length ? '<div class="tblwrap beku"><table class="tbl"><thead><tr><th>Pengguna</th><th>Peran</th><th>Cakupan</th><th>No. WA</th><th>Terakhir masuk</th><th>Status</th><th></th></tr></thead><tbody>' +
           daftar.map(function (u) {
             return '<tr><td class="utama-sel">' + esc(u.nama) + '<div class="sub-sel">' + esc(u.email) + '</div></td><td>' + pilPeran(u.peran, (PERAN_OPSI.filter(function (p) { return p.id === u.peran; })[0] || {}).nama) + '</td><td>' + esc(cakupan(u)) + '</td>' +
               '<td class="num">' + esc(u.noWA || '-') + '</td><td class="num">' + (u.terakhirMasuk ? fmt.waktu(u.terakhirMasuk) : '<span class="sub-sel">belum pernah</span>') + (u.harusGanti ? '<div class="sub-sel">sandi sementara</div>' : '') + '</td>' +
-              '<td><label class="saklar" title="' + (u.aktif ? 'Nonaktifkan' : 'Aktifkan') + '"><input type="checkbox" data-status="' + esc(u.id) + '"' + (u.aktif ? ' checked' : '') + '><span class="sub-sel">' + (u.aktif ? 'Aktif' : 'Nonaktif') + '</span></label></td>' +
+              '<td>' + (u.status === 'DITOLAK' ? '<span class="pil bahaya">Ditolak</span>' : '<label class="saklar" title="' + (u.aktif ? 'Nonaktifkan' : 'Aktifkan') + '"><input type="checkbox" data-status="' + esc(u.id) + '"' + (u.aktif ? ' checked' : '') + '><span class="sub-sel">' + (u.aktif ? 'Aktif' : 'Nonaktif') + '</span></label>') + '</td>' +
               '<td class="aksi"><button class="btn-aksi" data-ubah="' + esc(u.id) + '" title="Ubah">' + ikon('pencil', 'k') + '</button><button class="btn-aksi" data-reset="' + esc(u.id) + '" title="Reset kata sandi">' + ikon('key', 'k') + '</button></td></tr>';
           }).join('') + '</tbody></table></div><div class="paging"><span>' + daftar.length + ' dari ' + rows.length + ' pengguna</span></div>'
           : kosong('Belum ada pengguna', 'Tambahkan admin cabang, admin regional, atau petugas kapal.', '<button class="btn primer" data-aksi="tambah">' + ikon('plus') + 'Tambah pengguna</button>')) + '</section>' + self.matriks() + '</div>';
@@ -29,6 +37,19 @@ Router.daftar('pengguna', {
         var u = rows.filter(function (x) { return x.id === t.dataset.reset; })[0];
         konfirmasi({ judul: 'Reset kata sandi ' + u.nama + '?', pesan: 'Kata sandi sementara baru dibuat dan semua sesi ' + esc(u.nama) + ' diakhiri.', ok: 'Reset' }).then(function (k) { if (k) T('user.reset_sandi', { id: u.id }).then(function (x) { self.tampilSandi(u.email, x.sandiSementara, x.pesan); }, galat); });
       });
+      var putuskan = function (id, setuju) {
+        var u = rows.filter(function (x) { return x.id === id; })[0];
+        var jalan = function (catatan) {
+          return T('user.persetujuan', { id: u.id, keputusan: setuju ? 'SETUJU' : 'TOLAK', catatan: catatan || '' }).then(function (x) {
+            if (Sesi.boot && Sesi.boot.badge) { Sesi.boot.badge.pengguna = Math.max(0, (Number(Sesi.boot.badge.pengguna) || 0) - 1); Sesi.terapkanBoot(Sesi.boot); App.gambarMenu(); }
+            toast('sukses', x.pesan); Router.muatUlang();
+          }, galat);
+        };
+        if (setuju) konfirmasi({ judul: 'Setujui ' + u.nama + '?', pesan: 'Akun <b>' + esc(u.email) + '</b> sebagai ' + esc((PERAN_OPSI.filter(function (p) { return p.id === u.peran; })[0] || {}).nama) + ' (' + esc(cakupan(u)) + ') langsung dapat dipakai masuk. Pemohon diberi tahu lewat WA/email bila notifikasi aktif.', ok: 'Setujui' }).then(function (k) { if (k) jalan(''); });
+        else konfirmasi({ judul: 'Tolak pendaftaran ' + u.nama + '?', pesan: 'Pendaftar tidak dapat masuk. Tuliskan alasannya agar jelas bagi pemohon.', ok: 'Tolak', bahaya: true, alasan: true }).then(function (k) { if (k) jalan(k.alasan); });
+      };
+      ctx.on('click', '[data-setuju]', function (e, t) { putuskan(t.dataset.setuju, true); });
+      ctx.on('click', '[data-tolak]', function (e, t) { putuskan(t.dataset.tolak, false); });
       ctx.on('change', '[data-status]', function (e, t) {
         T('user.status', { id: t.dataset.status, aktif: t.checked }).then(function (x) { toast('sukses', x.pesan); Router.muatUlang(); }, function (er) { t.checked = !t.checked; galat(er); });
       });
@@ -36,7 +57,7 @@ Router.daftar('pengguna', {
   },
   matriks: function () {
     var baris = [['Dashboard & monitoring', 'Global', 'Regionalnya', 'Cabangnya', 'Kapalnya'], ['Input laporan', '✓', '✓', '✓', 'Kapalnya'], ['Ubah/hapus laporan terkirim', '✓ (tercatat)', '—', '—', '—'],
-      ['Master Kapal', '✓', 'Regionalnya', 'Cabangnya', '—'], ['Master lain & pengguna', '✓', '—', '—', '—'], ['Audit log & pengaturan', '✓', '—', '—', '—']];
+      ['Master Kapal', '✓', 'Regionalnya', 'Cabangnya', '—'], ['Master lain & pengguna', '✓', '—', '—', '—'], ['Setujui akun Sign Up', '✓', '—', '—', '—'], ['Audit log & pengaturan', '✓', '—', '—', '—']];
     return '<section class="kartu"><div class="kk"><h2>' + ikon('shield') + 'Matriks Hak Akses</h2></div><div class="tblwrap"><table class="tbl ringkas matriks"><thead><tr><th>Fitur</th><th>Super</th><th>Regional</th><th>Cabang</th><th>Kapal</th></tr></thead><tbody>' +
       baris.map(function (b) { return '<tr>' + b.map(function (x, i) { return '<td' + (i ? ' style="font-size:12px"' : '') + '>' + (x === '✓' ? '<span style="color:var(--sukses)">' + ikon('check', 'k') + '</span>' : x === '—' ? '<span style="color:var(--redup)">—</span>' : esc(x)) + '</td>'; }).join('') + '</tr>'; }).join('') +
       '</tbody></table></div><p style="margin:0;padding:12px 16px;font-size:12px;color:var(--teks-2)">Hak akses diperiksa di server pada setiap permintaan. Laporan terkirim terkunci bagi pengguna Kapal.</p></section>';

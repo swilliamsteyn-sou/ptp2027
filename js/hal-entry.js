@@ -1,142 +1,405 @@
-/* Halaman Entry Data — formulir laporan Port to Port dengan ringkasan otomatis (rumus identik server),
-   simpan draft, kirim (terkunci), koreksi Super Admin, dan isian lanjutan untuk perjalanan berikutnya. */
-Router.daftar('entry', {
-  judul: 'Entry Data', kerangka: 'form',
-  render: function (ctx) {
-    var self = this, id = ctx.q.id || '';
-    var ambil = id ? Q('laporan.get', { id: id }, { paksa: true }) : Promise.resolve(null);
-    return ambil.then(function (det) {
-      if (ctx.basi()) return;
-      var r = det ? det.laporan : null, mode = !r ? 'baru' : r.status === 'DRAFT' ? 'draft' : 'koreksi';
-      if (r && mode === 'draft' && !det.izin.edit) throw new Error('Draft ini milik pengguna lain.');
-      if (r && mode === 'koreksi' && !det.izin.koreksi) throw new Error('Laporan yang sudah dikirim tidak dapat diubah. Hubungi Super Admin bila perlu koreksi.');
-      var kapalRef = ref('kapal');
-      if (!kapalRef.length) { ctx.el.innerHTML = '<div class="kepala"><div><h1>Entry Data Laporan Perjalanan</h1></div></div><div class="kartu">' + kosong('Belum ada kapal dalam cakupan Anda', 'Minta admin menambahkan kapal di Master Kapal atau menautkan akun Anda ke kapal.') + '</div>'; return; }
-      var simpanan = null;
-      if (mode === 'baru') { try { simpanan = JSON.parse(sessionStorage.getItem('ptp_entri_' + Sesi.uid) || 'null'); } catch (e) { } }
-      var lanjut = ctx.st.lanjut; ctx.st.lanjut = null;
-      var v = r || simpanan || lanjut || { idKapal: ctx.st.kapal || (Sesi.me.idKapal || kapalRef[0].id), tglBerangkat: tglKini(), tglTiba: tglKini() };
-      if (!kapalRef.some(function (k) { return k.id === v.idKapal; }) && mode === 'baru') v.idKapal = kapalRef[0].id;
-      ctx.el.innerHTML = self.html(v, mode, r, !!simpanan && !lanjut);
-      var form = $('#fEntri', ctx.el), prevInfo = { prev: null, standarFOJam: '', toleransi: Sesi.boot.setelan.TOLERANSI_FO_PERSEN };
-      var hitung = function (simpan) {
-        var d = nilaiForm(form), kp = kapalRef.filter(function (k) { return k.id === d.idKapal; })[0] || {};
-        var h = Rumus.hitung(d, prevInfo.prev, prevInfo.standarFOJam || kp.standarFOJam, prevInfo.toleransi);
-        self.ringkasan(ctx.el, h, prevInfo, d);
-        if (mode === 'baru' && simpan === true) try { sessionStorage.setItem('ptp_entri_' + Sesi.uid, JSON.stringify(d)); } catch (e) { }
-      };
-      var muatPrev = debounce(function () {
-        var d = nilaiForm(form); if (!d.idKapal) return;
-        Q('laporan.prev', { idKapal: d.idKapal, tglBerangkat: d.tglBerangkat, unberth: d.unberth, kecuali: id }).then(function (p) {
-          if (ctx.basi()) return; prevInfo = p;
-          ['FO', 'FW', 'LO'].forEach(function (x) { var e = $('#prev' + x, ctx.el); if (e) e.textContent = p.prev && p.prev['rob' + x] !== '' ? 'ROB sebelumnya: ' + fmt.angka(p.prev['rob' + x]) : 'Belum ada laporan sebelumnya'; });
-          if (mode === 'baru' && p.prev && !$('[name=pelBerangkat]', form).value && p.prev.pelTiba) { $('[name=pelBerangkat]', form).value = p.prev.pelTiba; }
-          hitung();
-        }).catch(function () { });
-      }, 250);
-      ctx.on('input', '#fEntri', debounce(function () { hitung(true); }, 120));
-      ctx.on('change', '[name=idKapal], [name=tglBerangkat], [name=unberth]', function (e, t) { if (t.name === 'idKapal') ctx.st.kapal = t.value; if (t.name === 'tglBerangkat' && !$('[name=tglTiba]', form).dataset.ubah) $('[name=tglTiba]', form).value = t.value; muatPrev(); });
-      ctx.on('change', '[name=tglTiba]', function (e, t) { t.dataset.ubah = '1'; });
-      ctx.on('click', '[data-step]', function (e, t) { var i = $('[name=' + t.dataset.nama + ']', form), n = Math.max(0, (parseInt(i.value, 10) || 0) + Number(t.dataset.step)); i.value = n; hitung(true); });
-      ctx.aksi('buang', function () { sessionStorage.removeItem('ptp_entri_' + Sesi.uid); Router.tampilkan(); });
-      ctx.aksi('draft', function (b) { self.simpan(ctx, form, b, false, id, mode); });
-      ctx.aksi('kirim', function (b) { self.simpan(ctx, form, b, true, id, mode); });
-      ctx.aksi('hapus-draft', function () { konfirmasi({ judul: 'Hapus draft?', pesan: 'Draft ini akan dihapus permanen.', ok: 'Hapus', bahaya: true }).then(function (k) { if (!k) return; T('laporan.hapus', { id: id }).then(function (x) { toast('sukses', x.pesan); Router.ke('#/laporan'); }, galat); }); });
-      form.addEventListener('submit', function (e) { e.preventDefault(); });
-      ctx.nanti(function () { muatPrev(); hitung(); });
+/* hal-entry.js — Entry Data sebagai POPUP mode sederhana seperti Google Form (6 langkah, satu kelompok pertanyaan per layar).
+   Di HP tampil layar penuh (aman notch). Pelabuhan mengikuti rute kapal; pelabuhan tolak tidak muncul di tujuan.
+   Ringkasan otomatis memakai rumus yang sama dengan server (js/rumus.js). Halaman #/entry = daftar draft + tombol buka popup. */
+var Entri = {
+  E: null,
+  ZONA: { WIB: 7, WITA: 8, WIT: 9 },
+  FIELDS: ['idKapal', 'tglBerangkat', 'pelBerangkat', 'pelTiba', 'tglTiba', 'jamTiba', 'sbe', 'unberth', 'berth', 'fwe', 'course', 'speed', 'wind', 'laut', 'cuaca', 'pnp', 'kend',
+    'robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans', 'remarks'],
+  LANGKAH: [
+    { judul: 'Rute Perjalanan', sub: 'Pilih kapal, pelabuhan tolak, pelabuhan tujuan, dan tanggal berangkat.', ik: 'route', f: ['idKapal', 'pelBerangkat', 'pelTiba', 'tglBerangkat'] },
+    { judul: 'Waktu Operasional', sub: 'Jam aktual dari buku harian kapal.', ik: 'clock', f: ['sbe', 'unberth', 'tglTiba', 'jamTiba', 'berth', 'fwe'] },
+    { judul: 'Navigasi & Cuaca', sub: 'Kondisi pelayaran.', ik: 'navigation', f: ['course', 'speed', 'wind', 'laut', 'cuaca'] },
+    { judul: 'Muatan', sub: 'Jumlah penumpang dan kendaraan yang diangkut.', ik: 'people', f: ['pnp', 'kend'] },
+    { judul: 'BBM, Air Tawar & Pelumas', sub: 'Isi ROB (sisa di kapal) setelah kapal tiba.', ik: 'fuel', f: ['robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans'] },
+    { judul: 'Tinjau & Kirim', sub: 'Periksa hasil hitung otomatis sebelum mengirim.', ik: 'checkc', f: ['remarks'] }
+  ],
+  WAJIB: [['idKapal', 'Kapal'], ['tglBerangkat', 'Tanggal berangkat'], ['pelBerangkat', 'Pelabuhan tolak'], ['pelTiba', 'Pelabuhan tujuan'], ['unberth', 'Unberth'], ['tglTiba', 'Tanggal tiba'], ['jamTiba', 'Jam tiba (ARR TIME)'], ['berth', 'Berth'],
+    ['speed', 'Speed'], ['pnp', 'Jumlah penumpang'], ['kend', 'Jumlah kendaraan'], ['robFO', 'ROB FO'], ['robFW', 'ROB FW']],
+  ANGKA: ['speed', 'pnp', 'kend', 'robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans'],
+
+  /* ---------- helper ---------- */
+  langkahDari: function (nama) { for (var i = 0; i < this.LANGKAH.length; i++) if (this.LANGKAH[i].f.indexOf(nama) > -1) return i; return 0; },
+  kapalDipilih: function () { var id = this.E && this.E.v.idKapal; return ref('kapal').filter(function (k) { return k.id === id; })[0] || null; },
+  data: function () { var o = {}, v = this.E.v; this.FIELDS.forEach(function (k) { var x = v[k]; o[k] = x === undefined || x === null ? '' : String(x).trim(); }); return o; },
+  angkaOk: function (s) { return /^\d+([.,]\d+)?$/.test(String(s).trim()); },
+  /* Pelabuhan sesuai rute kapal (diatur di Master Kapal); bila rute belum diatur, semua pelabuhan ditampilkan */
+  opsiPelabuhan: function (kap) {
+    var semua = ref('pelabuhan'), rute = kap && kap.rute && kap.rute.length >= 2 ? kap.rute : null;
+    if (!rute) return { daftar: semua, dariRute: false };
+    var d = semua.filter(function (p) { return rute.indexOf(String(p.nama).toUpperCase()) > -1; });
+    return d.length >= 2 ? { daftar: d, dariRute: true } : { daftar: semua, dariRute: false };
+  },
+  tujuanOpsi: function () {      // daftar tujuan = rute dikurangi pelabuhan tolak yang dipilih
+    var E = this.E, o = this.opsiPelabuhan(this.kapalDipilih()), tolak = String(E.v.pelBerangkat || '').toUpperCase();
+    return o.daftar.filter(function (p) { return String(p.nama).toUpperCase() !== tolak; });
+  },
+  masaDepan: function (d, kap) {
+    var arr = Rumus.titik(d.tglTiba, d.jamTiba || d.berth), brt = Rumus.titik(d.tglTiba, d.berth), akhir = Math.max(arr === null ? 0 : arr, brt === null ? 0 : brt);
+    if (!akhir) return null;
+    var zona = (kap && kap.zona) || 'WIT', kini = Date.now() / 3600000 + (this.ZONA[zona] || 9), tol = Number(Sesi.boot.setelan.TOLERANSI_JAM_MASA_DEPAN) || 15;
+    if (akhir > kini + tol / 60) return { field: brt !== null && brt >= (arr === null ? 0 : arr) ? 'berth' : 'jamTiba', pesan: 'Jam tiba belum terjadi (' + zona + '). Laporan hanya dikirim setelah kapal tiba — data aktual, bukan estimasi.' };
+    return null;
+  },
+  hitung: function () {
+    var E = this.E, d = this.data(), kap = this.kapalDipilih() || {}, p = E.prev || {}, std = p.standarFOJam || kap.standarFOJam;
+    return { h: Rumus.hitung(d, p.prev || null, std, p.toleransi, Sesi.boot.setelan.ANOMALI_BATAS_PERSEN), std: std, d: d, kap: kap };
+  },
+
+  /* ---------- buka / tutup ---------- */
+  buka: function (o) {
+    o = o || {};
+    if ($('.lapis.entri')) return;
+    if (!ref('kapal').length) { modal({ judul: 'Entry Data', isi: kosong('Belum ada kapal dalam cakupan Anda', 'Minta admin menambahkan kapal di Master Kapal atau menautkan akun Anda ke kapal.'), tombol: [{ teks: 'Mengerti', kelas: 'primer' }] }); return; }
+    var self = this;
+    if (o.id) Q('laporan.get', { id: o.id }, { paksa: true }).then(function (det) { self.mulai(o, det); }, galat);
+    else this.mulai(o, null);
+  },
+  mulai: function (o, det) {
+    var kapalRef = ref('kapal'), r = det ? det.laporan : null, mode = !r ? 'baru' : r.status === 'DRAFT' ? 'draft' : 'koreksi';
+    if (r && mode === 'draft' && !det.izin.edit) return toast('galat', 'Draft ini milik pengguna lain.');
+    if (r && mode === 'koreksi' && !det.izin.koreksi) return toast('galat', 'Laporan yang sudah dikirim tidak dapat diubah. Hubungi Super Admin bila perlu koreksi.');
+    var simpanan = null; HST.entry = HST.entry || {};
+    if (mode === 'baru' && !o.lanjut) { try { simpanan = JSON.parse(sessionStorage.getItem('ptp_entri_' + Sesi.uid) || 'null'); } catch (e) { } }
+    var v = {}, awal = r || o.lanjut || simpanan || { idKapal: HST.entry.kapal || Sesi.me.idKapal || kapalRef[0].id, tglBerangkat: tglKini(), tglTiba: tglKini() };
+    Object.keys(awal).forEach(function (k) { v[k] = awal[k]; });
+    if (mode === 'baru' && !kapalRef.some(function (k) { return k.id === v.idKapal; })) v.idKapal = kapalRef[0].id;
+    if (Sesi.me.peran === 'KAPAL' && Sesi.me.idKapal && mode === 'baru') v.idKapal = Sesi.me.idKapal;
+    this.E = { mode: mode, id: r ? r.id : '', r: r, v: v, langkah: 0, maks: (mode !== 'baru' || simpanan) ? 5 : 0, prev: { prev: null, standarFOJam: '', toleransi: Sesi.boot.setelan.TOLERANSI_FO_PERSEN },
+      galat: {}, banner: '', kotor: false, pulih: !!simpanan, tibaDiubah: !!(r || simpanan || o.lanjut), sibuk: false, selesai: false, segar: false };
+    this.rangka(); this.ke(0, true); this.muatPrev();
+  },
+  rangka: function () {
+    var E = this.E, self = this, judul = E.mode === 'koreksi' ? 'Koreksi Laporan' : E.mode === 'draft' ? 'Lanjutkan Draft' : 'Laporan Baru';
+    var lapis = document.createElement('div'); lapis.className = 'lapis entri';
+    lapis.innerHTML = '<div class="wizard" role="dialog" aria-modal="true" aria-labelledby="wJudul"><div class="w-kepala"><div class="baris-judul"><div style="min-width:0"><h3 id="wJudul">' + judul + '</h3><small id="wSub"></small></div>' +
+      '<button class="btn-ikon" type="button" data-w="tutup" aria-label="Tutup">' + ikon('x') + '</button></div><div class="w-langkah" id="wLangkah" role="group" aria-label="Langkah"></div></div>' +
+      '<div class="w-badan" id="wBadan" tabindex="-1"></div>' +
+      '<div class="w-kaki" id="wKaki"><button class="btn netral" type="button" data-w="mundur" id="wMundur">' + ikon('chevL', 'k') + '<span>Kembali</span></button><div class="kanan">' +
+      (E.mode === 'koreksi' ? '' : '<button class="btn garis" type="button" data-w="draft" id="wDraft" aria-label="Simpan draft">' + ikon('save', 'k') + '<span><span class="sembunyi-hp">Simpan </span>Draft</span></button>') +
+      '<button class="btn primer" type="button" data-w="maju" id="wMaju"></button></div></div></div>';
+    document.body.appendChild(lapis); document.body.classList.add('entri-buka'); E.el = lapis;
+    lapis.addEventListener('click', function (e) {
+      if (E.selesai) return;
+      var t = e.target.closest('[data-w],[data-ke],[data-step]'); if (!t) return;
+      if (t.tagName === 'A') e.preventDefault();
+      if (t.dataset.w === 'tutup') self.mintaTutup();
+      else if (t.dataset.w === 'mundur') self.mundur();
+      else if (t.dataset.w === 'maju') self.maju();
+      else if (t.dataset.w === 'draft') self.simpan(false, t);
+      else if (t.dataset.w === 'kosong') { E.v = { idKapal: E.v.idKapal, tglBerangkat: tglKini(), tglTiba: tglKini() }; E.pulih = false; E.tibaDiubah = false; try { sessionStorage.removeItem('ptp_entri_' + Sesi.uid); } catch (x) { } self.ke(0, true); self.muatPrev(); }
+      else if (t.dataset.ke !== undefined) { var i = Number(t.dataset.ke); if (i <= E.maks && i !== E.langkah) self.ke(i); }
+      else if (t.dataset.step !== undefined) {
+        var inp = $('[name="' + t.dataset.nama + '"]', E.el), n = Math.max(0, (parseInt(inp.value, 10) || 0) + Number(t.dataset.step)); inp.value = n; E.v[t.dataset.nama] = String(n); E.kotor = true; self.hapusGalat(t.dataset.nama); self.autosimpan();
+      }
     });
+    lapis.addEventListener('input', function (e) { if (e.target.tagName !== 'SELECT') self.ubah(e.target); });
+    lapis.addEventListener('change', function (e) { self.ubah(e.target); });
+    lapis.addEventListener('keydown', function (e) {
+      if (e.key !== 'Enter' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'BUTTON' || e.isComposing) return;
+      e.preventDefault();
+      var f = $$('#wBadan input:not([type=hidden]):not([readonly]):not([disabled]), #wBadan select, #wBadan textarea'), i = f.indexOf(e.target);
+      if (i > -1 && i < f.length - 1) f[i + 1].focus(); else self.maju();
+    });
+    this._esc = function (e) { if (e.key === 'Escape' && !$('.lapis:not(.entri)')) self.mintaTutup(); };
+    document.addEventListener('keydown', this._esc);
+  },
+  mintaTutup: function () {
+    var E = this.E, self = this; if (!E) return;
+    if (E.selesai || !E.kotor) return this.tutup();
+    if (E.mode !== 'baru') return konfirmasi({ judul: 'Tutup tanpa menyimpan?', pesan: 'Perubahan yang belum disimpan akan hilang.', ok: 'Tutup', bahaya: true }).then(function (k) { if (k) self.tutup(); });
+    toast('info', 'Isian disimpan sementara di perangkat ini. Buka Laporan Baru untuk melanjutkan.'); this.tutup();
+  },
+  tutup: function () {
+    var E = this.E; if (!E) return;
+    if (E.el) E.el.remove(); document.body.classList.remove('entri-buka'); document.removeEventListener('keydown', this._esc); this.E = null;
+    if (E.segar) Router.tampilkan({ diam: true });
   },
 
-  html: function (v, mode, r, dipulihkan) {
-    var f = function (nama, label, isi, o) { o = o || {}; return '<div class="fld' + (o.penuh ? ' penuh' : '') + '"><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '</div>'; };
-    var inp = function (nama, tipe, o) { o = o || {}; return '<input class="inp" id="e_' + nama + '" name="' + nama + '" type="' + (tipe === 'angka' ? 'text' : tipe) + '"' + (tipe === 'angka' ? ' inputmode="decimal" autocomplete="off"' : '') + ' value="' + esc(v[nama] === undefined ? '' : v[nama]) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + (o.ro ? ' readonly' : '') + '>'; };
-    var sel = function (nama, daftar, kosongTeks, o) { o = o || {}; return '<select class="inp" id="e_' + nama + '" name="' + nama + '"' + (o.ro ? ' disabled' : '') + '>' + (kosongTeks ? '<option value="">' + esc(kosongTeks) + '</option>' : '') + daftar.map(function (x) { var val = o.pakaiId ? x.id : x.nama; return '<option value="' + esc(val) + '"' + (String(val) === String(v[nama] || '') ? ' selected' : '') + '>' + esc(x.nama) + '</option>'; }).join('') + '</select>' + (o.ro ? '<input type="hidden" name="' + nama + '" value="' + esc(v[nama]) + '">' : ''); };
-    var stepper = function (nama) { return '<div class="stepper"><button type="button" data-step="-1" data-nama="' + nama + '" aria-label="Kurangi">−</button><input class="inp" id="e_' + nama + '" name="' + nama + '" inputmode="numeric" value="' + esc(v[nama] === undefined ? '' : v[nama]) + '"><button type="button" data-step="1" data-nama="' + nama + '" aria-label="Tambah">+</button></div>'; };
-    var kapalTerkunci = Sesi.me.peran === 'KAPAL' || mode !== 'baru';
-    var judul = mode === 'koreksi' ? 'Koreksi Laporan (Super Admin)' : mode === 'draft' ? 'Lanjutkan Draft Laporan' : 'Entry Data Laporan Perjalanan';
-    var statusPil = mode === 'koreksi' ? '<span class="pil sukses">' + ikon('lock', 'k') + 'Terkirim · versi ' + esc(r.versi) + '</span>' : mode === 'draft' ? '<span class="pil draft">Draft</span>' : '<span class="pil info">Laporan baru</span>';
-    var seksi = function (kelas, ik, judulS, isi, ekstra) { return '<section class="kartu seksi ' + kelas + '"><div class="kk"><h3>' + judulS + '</h3>' + (ekstra || '') + '</div><div class="ki">' + isi + '</div></section>'; };
-    var bbm = function (x, nama, satuan) {
-      return seksi(x.toLowerCase(), 'fuel', nama, '<div class="g-form t3">' + f('rob' + x, 'ROB ' + x + ' (' + satuan + ')', inp('rob' + x, 'angka'), { wajib: x !== 'LO' }) + f(x.toLowerCase() + 'Rec', x + ' REC (' + satuan + ')', inp(x.toLowerCase() + 'Rec', 'angka', { ph: '0' })) + f(x.toLowerCase() + 'Trans', x + ' TRANS (' + satuan + ')', inp(x.toLowerCase() + 'Trans', 'angka', { ph: '0' })) + '</div>', '<span class="sebelumnya" id="prev' + x + '">Memuat ROB sebelumnya…</span>');
-    };
-    return '<div class="kepala"><div><h1>' + judul + '</h1><p>Isi setelah kapal <b>tiba</b> di pelabuhan tujuan — gunakan data aktual, bukan estimasi.</p></div><div class="aksi">' + statusPil + '</div></div>' +
-      (dipulihkan ? '<div class="peringatan info" style="margin-bottom:16px">' + ikon('info') + '<span>Isian yang belum terkirim dipulihkan otomatis. <a href="#" data-aksi="buang">Mulai dari kosong</a></span></div>' : '') +
-      (mode === 'koreksi' ? '<div class="peringatan waspada" style="margin-bottom:16px">' + ikon('alert') + '<span>Anda mengoreksi laporan yang sudah dikirim. Perubahan dan alasannya tercatat di Audit Log, dan perhitungan BBM laporan berikutnya ikut diperbarui.</span></div>' : '') +
-      '<div class="g-entri"><form id="fEntri" novalidate autocomplete="off">' +
-      seksi('', 'route', 'Identitas Perjalanan', '<div class="g-form t3">' +
-        f('idKapal', 'Kapal', sel('idKapal', ref('kapal').map(function (k) { return { id: k.id, nama: 'KMP. ' + k.nama }; }), '', { pakaiId: true, ro: kapalTerkunci }), { wajib: true }) +
-        f('tglBerangkat', 'Tanggal Berangkat (DEPT DATE)', inp('tglBerangkat', 'date'), { wajib: true }) +
-        f('pelBerangkat', 'Pelabuhan Berangkat', sel('pelBerangkat', ref('pelabuhan'), 'Pilih pelabuhan'), { wajib: true }) +
-        f('pelTiba', 'Pelabuhan Tiba', sel('pelTiba', ref('pelabuhan'), 'Pilih pelabuhan'), { wajib: true }) +
-        f('tglTiba', 'Tanggal Tiba (ARR DATE)', inp('tglTiba', 'date'), { wajib: true }) +
-        f('jamTiba', 'Jam Tiba (ARR TIME)', inp('jamTiba', 'time'), { bantu: 'Kosong = sama dengan Berth.' }) + '</div>') +
-      seksi('', 'clock', 'Waktu Operasional', '<div class="g-form t4">' + f('sbe', 'SBE', inp('sbe', 'time'), { bantu: 'Stand by engine' }) + f('unberth', 'Unberth', inp('unberth', 'time'), { wajib: true, bantu: 'Lepas sandar' }) +
-        f('berth', 'Berth', inp('berth', 'time'), { wajib: true, bantu: 'Sandar di tujuan' }) + f('fwe', 'FWE', inp('fwe', 'time'), { bantu: 'Finished with engine' }) + '</div>') +
-      seksi('', 'waves', 'Navigasi & Kondisi', '<div class="g-form t3">' + f('course', 'Course (°)', inp('course', 'text', { ph: '178' })) + f('speed', 'Speed (knot)', inp('speed', 'angka', { ph: '6.5' }), { wajib: true }) +
-        f('wind', 'Wind', inp('wind', 'text', { ph: 'E-10' })) + f('laut', 'Sea (Master Laut)', sel('laut', ref('laut'), 'Pilih kondisi laut')) + f('cuaca', 'Weather (Master Cuaca)', sel('cuaca', ref('cuaca'), 'Pilih cuaca')) + '</div>') +
-      seksi('', 'people', 'Muatan', '<div class="g-form">' + f('pnp', 'Jumlah Penumpang', stepper('pnp'), { wajib: true }) + f('kend', 'Jumlah Kendaraan', stepper('kend'), { wajib: true }) + '</div>') +
-      bbm('FO', 'Bahan Bakar (FO)', 'L') + bbm('FW', 'Air Tawar (FW)', 'L') + bbm('LO', 'Pelumas (LO)', 'L') +
-      seksi('', 'file', 'Catatan', f('remarks', 'Remarks', '<textarea class="inp" id="e_remarks" name="remarks" maxlength="1000" placeholder="Catatan tambahan (opsional)">' + esc(v.remarks || '') + '</textarea>', { penuh: true })) +
-      '<div class="bilah-aksi">' + (mode === 'draft' ? '<button type="button" class="btn hantu" data-aksi="hapus-draft">' + ikon('trash', 'k') + 'Hapus draft</button>' : '') +
-      (mode === 'koreksi' ? '<a class="btn netral" href="#/laporan/' + esc(r.id) + '">Batal</a><button type="button" class="btn primer" data-aksi="kirim">' + ikon('check', 'k') + 'Simpan Koreksi</button>'
-        : '<button type="button" class="btn garis" data-aksi="draft">Simpan Draft</button><button type="button" class="btn primer" data-aksi="kirim">' + ikon('send', 'k') + 'Submit Laporan</button>') + '</div></form>' +
-      '<aside class="kartu ringkasan"><div class="kk"><h3>' + ikon('gauge') + ' Ringkasan Otomatis</h3></div><div class="ki" id="ringkas"></div></aside></div>';
+  /* ---------- perubahan isian ---------- */
+  ubah: function (t) {
+    var E = this.E, n = t && t.name; if (!E || !n || E.selesai) return;
+    E.v[n] = t.value; E.kotor = true; this.hapusGalat(n);
+    if (n === 'idKapal') { HST.entry = HST.entry || {}; HST.entry.kapal = t.value; this.gantiKapal(); }
+    else if (n === 'pelBerangkat') this.isiTujuan();
+    else if (n === 'tglBerangkat') { if (!E.tibaDiubah) E.v.tglTiba = t.value; this.muatPrev(); }
+    else if (n === 'tglTiba') E.tibaDiubah = true;
+    else if (n === 'unberth') this.muatPrev();
+    this.autosimpan(); this.langsung();
+  },
+  autosimpan: debounce(function () { var E = Entri.E; if (E && E.mode === 'baru' && !E.selesai) { try { sessionStorage.setItem('ptp_entri_' + Sesi.uid, JSON.stringify(Entri.data())); } catch (e) { } } }, 300),
+  gantiKapal: function () {
+    var E = this.E, nama = this.opsiPelabuhan(this.kapalDipilih()).daftar.map(function (p) { return String(p.nama).toUpperCase(); });
+    ['pelBerangkat', 'pelTiba'].forEach(function (k) { if (E.v[k] && nama.indexOf(String(E.v[k]).toUpperCase()) < 0) E.v[k] = ''; });
+    E.prev = { prev: null, standarFOJam: '', toleransi: Sesi.boot.setelan.TOLERANSI_FO_PERSEN };
+    this.muatPrev(); if (E.langkah === 0) this.tampil();
+  },
+  isiTujuan: function () {     // tujuan = rute tanpa pelabuhan tolak; otomatis terisi bila hanya satu pilihan
+    var E = this.E, pil = this.tujuanOpsi(), nama = pil.map(function (p) { return String(p.nama).toUpperCase(); });
+    if (E.v.pelTiba && nama.indexOf(String(E.v.pelTiba).toUpperCase()) < 0) E.v.pelTiba = '';
+    if (!E.v.pelTiba && pil.length === 1 && E.v.pelBerangkat) E.v.pelTiba = pil[0].nama;
+    var s = $('[name=pelTiba]', E.el); if (s) { s.innerHTML = this.optPel(pil, E.v.pelTiba, 'Pilih pelabuhan tujuan'); var b = $('[data-q=pelTiba] .bantu', E.el); if (b) b.innerHTML = this.bantuTujuan(); }
+  },
+  optPel: function (daftar, pilih, kosongTeks) { return '<option value="">' + esc(kosongTeks) + '</option>' + daftar.map(function (p) { return '<option value="' + esc(p.nama) + '"' + (String(p.nama).toUpperCase() === String(pilih || '').toUpperCase() ? ' selected' : '') + '>' + esc(p.nama) + '</option>'; }).join(''); },
+  bantuTujuan: function () { var E = this.E, o = this.opsiPelabuhan(this.kapalDipilih()); return E.v.pelBerangkat ? 'Pelabuhan tolak (' + esc(E.v.pelBerangkat) + ') tidak ditampilkan di sini.' + (o.dariRute ? ' Daftar mengikuti rute kapal.' : '') : 'Pilih pelabuhan tolak lebih dulu.'; },
+  muatPrev: debounce(function () {
+    var E = Entri.E; if (!E || !E.v.idKapal || !E.v.tglBerangkat) return;
+    Q('laporan.prev', { idKapal: E.v.idKapal, tglBerangkat: E.v.tglBerangkat, unberth: E.v.unberth || '', kecuali: E.id }).then(function (p) {
+      if (Entri.E !== E) return; E.prev = p;
+      if (E.mode === 'baru' && p.prev && p.prev.pelTiba && !E.v.pelBerangkat) {
+        var nama = Entri.opsiPelabuhan(Entri.kapalDipilih()).daftar.map(function (x) { return String(x.nama).toUpperCase(); });
+        if (nama.indexOf(String(p.prev.pelTiba).toUpperCase()) > -1) { E.v.pelBerangkat = p.prev.pelTiba; Entri.isiTujuan(); if (E.langkah === 0) Entri.tampil(); }
+      }
+      Entri.langsung();
+    }).catch(function () { });
+  }, 250),
+
+  /* ---------- galat per kolom ---------- */
+  setGalat: function (nama, pesan) {
+    var E = this.E; E.galat[nama] = pesan;
+    var q = $('[data-q="' + nama + '"]', E.el); if (!q) return;
+    q.classList.add('salah'); var i = $('[name="' + nama + '"]', q); if (i) { i.classList.add('salah'); i.setAttribute('aria-invalid', 'true'); }
+    var g = $('small.galat', q); if (g) { g.textContent = pesan; g.hidden = false; }
+  },
+  hapusGalat: function (nama) {
+    var E = this.E; if (!E.galat[nama]) return; delete E.galat[nama];
+    var q = $('[data-q="' + nama + '"]', E.el); if (!q) return;
+    q.classList.remove('salah'); var i = $('[name="' + nama + '"]', q); if (i) { i.classList.remove('salah'); i.removeAttribute('aria-invalid'); }
+    var g = $('small.galat', q); if (g) g.hidden = true;
+  },
+  /* galat = {kolom: pesan}; lompat ke langkah paling awal yang berisi kolom bermasalah */
+  terapkanGalat: function (g, banner) {
+    var E = this.E, self = this, awal = 99, pertama = null;
+    Object.keys(g).forEach(function (k) { E.galat[k] = g[k]; var l = self.langkahDari(k); if (l < awal) { awal = l; pertama = k; } });
+    E.banner = banner || ''; E.maks = Math.max(E.maks, awal);
+    this.ke(awal, true, pertama);
   },
 
-  ringkasan: function (el, h, p, d) {
-    var baris = function (ik, label, nilai, satuan) { return '<div class="baris"><span>' + ikon(ik, 'k') + label + '</span><b>' + nilai + (satuan ? '<small>' + satuan + '</small>' : '') + '</b></div>'; };
-    var w = h.peringatan.slice();
-    if (d.tglTiba && (d.berth || d.jamTiba)) { var tiba = new Date(d.tglTiba + 'T' + (d.berth || d.jamTiba)); if (tiba - Date.now() > 15 * 60000) w.unshift('Jam tiba masih di masa depan. Laporan hanya dapat dikirim setelah kapal tiba.'); }
-    $('#ringkas', el).innerHTML = '<p style="margin:0 0 6px;font-size:12px;color:var(--teks-2)">Nilai turunan dihitung otomatis dengan rumus yang sama seperti sheet KAPAL.</p>' +
-      baris('route', 'Jarak', fmt.angka(h.jarak, 1), 'NM') + baris('clock', 'Standby', fmt.durasi(h.standby), 'jam') + baris('waves', 'Sailing', fmt.durasi(h.sailing), 'jam') + baris('gauge', 'Engine', fmt.durasi(h.engine), 'jam') +
-      baris('fuel', 'FO CONS', fmt.angka(h.foCons, 0), 'L') + baris('fuel', 'FO / Jam', fmt.angka(h.foJam, 1), 'L') + baris('fuel', 'FO / NM', fmt.angka(h.foNM, 2), 'L') +
-      baris('droplet', 'FW CONS', fmt.angka(h.fwCons, 0), 'L') + baris('droplet', 'LO CONS', fmt.angka(h.loCons, 0), 'L') +
-      '<div class="baris"><span>' + ikon('shield', 'k') + 'Status FO</span>' + pilFO(h.statusFO) + '</div>' +
-      (p.standarFOJam ? '<p style="margin:6px 0 0;font-size:12px;color:var(--teks-2)">Standar kapal ' + fmt.angka(p.standarFOJam, 1) + ' L/jam · toleransi ' + esc(p.toleransi) + '%</p>' : '') +
-      (p.prev ? '<p style="margin:6px 0 0;font-size:12px;color:var(--teks-2)">Dibandingkan laporan ' + fmt.tgl(p.prev.tglBerangkat) + ' (' + esc(p.prev.pelBerangkat) + ' → ' + esc(p.prev.pelTiba) + ')</p>' : '<p style="margin:6px 0 0;font-size:12px;color:var(--teks-2)">Konsumsi terisi setelah ada laporan sebelumnya dari kapal ini.</p>') +
-      (w.length ? '<div class="peringatan waspada" style="margin-top:12px">' + ikon('alert') + '<div><b>Peringatan</b><ul>' + w.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>' : '');
+  /* ---------- pertanyaan (builder) ---------- */
+  q: function (nama, label, isi, o) { o = o || {}; return '<div class="q" data-q="' + nama + '"><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib" aria-hidden="true">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '<small class="galat" role="alert" hidden></small></div>'; },
+  fld: function (nama, label, isi, o) { o = o || {}; return '<div class="fld" data-q="' + nama + '"><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib" aria-hidden="true">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '<small class="galat" role="alert" hidden></small></div>'; },
+  nilai: function (nama) { var x = this.E.v[nama]; return x === undefined || x === null ? '' : x; },
+  inp: function (nama, tipe, o) {
+    o = o || {};
+    return '<input class="inp" id="e_' + nama + '" name="' + nama + '" type="' + (tipe === 'angka' ? 'text' : tipe) + '"' + (tipe === 'angka' ? ' inputmode="decimal" autocomplete="off"' : ' autocomplete="off"') + (tipe === 'time' ? ' step="60"' : '') + ' value="' + esc(this.nilai(nama)) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>';
+  },
+  stepper: function (nama) { return '<div class="stepper"><button type="button" data-step="-1" data-nama="' + nama + '" aria-label="Kurangi">−</button><input class="inp" id="e_' + nama + '" name="' + nama + '" inputmode="numeric" autocomplete="off" value="' + esc(this.nilai(nama)) + '" placeholder="0"><button type="button" data-step="1" data-nama="' + nama + '" aria-label="Tambah">+</button></div>'; },
+  selMaster: function (nama, jenis, kosongTeks) { var v = String(this.nilai(nama)); return '<select class="inp" id="e_' + nama + '" name="' + nama + '"><option value="">' + esc(kosongTeks) + '</option>' + ref(jenis).map(function (x) { return '<option value="' + esc(x.nama) + '"' + (x.nama === v ? ' selected' : '') + '>' + esc(x.nama) + '</option>'; }).join('') + '</select>'; },
+
+  /* ---------- isi tiap langkah ---------- */
+  hal: [
+    function () {                                                       // 0 · Rute
+      var E = this.E, kap = this.kapalDipilih(), o = this.opsiPelabuhan(kap), terkunci = Sesi.me.peran === 'KAPAL' || E.mode !== 'baru';
+      var kapalIsi = terkunci ? '<input class="inp" id="e_idKapal" value="KMP. ' + esc(kap ? kap.nama : namaRef('kapal', E.v.idKapal)) + '" readonly><input type="hidden" name="idKapal" value="' + esc(E.v.idKapal) + '">'
+        : '<select class="inp" id="e_idKapal" name="idKapal">' + ref('kapal').map(function (k) { return '<option value="' + esc(k.id) + '"' + (k.id === E.v.idKapal ? ' selected' : '') + '>KMP. ' + esc(k.nama) + '</option>'; }).join('') + '</select>';
+      var bantuKapal = kap && kap.rute && kap.rute.length >= 2 ? 'Rute KMP. ' + esc(kap.nama) + ': <b>' + kap.rute.map(esc).join(' · ') + '</b> (diatur di Master Kapal).' : 'Rute kapal belum diatur di Master Kapal, jadi semua pelabuhan ditampilkan.';
+      return (E.pulih ? '<div class="peringatan info">' + ikon('info') + '<span>Isian yang belum terkirim dipulihkan otomatis. <a href="#" data-w="kosong">Mulai dari kosong</a></span></div>' : '') +
+        (E.mode === 'koreksi' ? '<div class="peringatan waspada">' + ikon('alert') + '<span>Anda mengoreksi laporan yang sudah dikirim. Perubahan dan alasannya tercatat di Audit Log, dan perhitungan BBM laporan berikutnya ikut diperbarui.</span></div>' : '') +
+        this.q('idKapal', 'Kapal', kapalIsi, { wajib: true, bantu: bantuKapal }) +
+        this.q('pelBerangkat', 'Pelabuhan tolak (asal)', '<select class="inp" id="e_pelBerangkat" name="pelBerangkat">' + this.optPel(o.daftar, E.v.pelBerangkat, 'Pilih pelabuhan tolak') + '</select>', { wajib: true, bantu: E.prev.prev && E.prev.prev.pelTiba ? 'Laporan sebelumnya tiba di ' + esc(E.prev.prev.pelTiba) + '.' : '' }) +
+        this.q('pelTiba', 'Pelabuhan tujuan', '<select class="inp" id="e_pelTiba" name="pelTiba">' + this.optPel(this.tujuanOpsi(), E.v.pelTiba, 'Pilih pelabuhan tujuan') + '</select>', { wajib: true, bantu: this.bantuTujuan() }) +
+        this.q('tglBerangkat', 'Tanggal berangkat (DEPT DATE)', this.inp('tglBerangkat', 'date'), { wajib: true });
+    },
+    function () {                                                       // 1 · Waktu
+      return '<div class="peringatan info">' + ikon('info') + '<span>Isi dengan <b>jam aktual</b> setelah kapal tiba — bukan estimasi.</span></div><div id="galatDuplikat"></div>' +
+        '<div class="q-baris rapat">' + this.q('sbe', 'SBE', this.inp('sbe', 'time'), { bantu: 'Stand by engine (jika dicatat).' }) + this.q('unberth', 'Unberth', this.inp('unberth', 'time'), { wajib: true, bantu: 'Jam lepas sandar di pelabuhan tolak.' }) + '</div>' +
+        '<div class="q-baris rapat">' + this.q('tglTiba', 'Tanggal tiba (ARR DATE)', this.inp('tglTiba', 'date'), { wajib: true }) + this.q('jamTiba', 'Jam tiba (ARR TIME)', this.inp('jamTiba', 'time'), { wajib: true, bantu: 'Jam kapal tiba di pelabuhan tujuan.' }) + '</div>' +
+        '<div class="q-baris rapat">' + this.q('berth', 'Berth', this.inp('berth', 'time'), { wajib: true, bantu: 'Jam sandar.' }) + this.q('fwe', 'FWE', this.inp('fwe', 'time'), { bantu: 'Finished with engine (jika dicatat).' }) + '</div>' +
+        '<div class="peringatan info" id="hintWaktu" style="display:none"></div>';
+    },
+    function () {                                                       // 2 · Navigasi
+      return '<div class="q-baris rapat">' + this.q('course', 'Course (°)', this.inp('course', 'text', { ph: '178' })) + this.q('speed', 'Speed (knot)', this.inp('speed', 'angka', { ph: '6.5' }), { wajib: true }) + '</div>' +
+        this.q('wind', 'Wind', this.inp('wind', 'text', { ph: 'E-10' }), { bantu: 'Arah dan kekuatan angin.' }) +
+        '<div class="q-baris">' + this.q('laut', 'Sea (kondisi laut)', this.selMaster('laut', 'laut', 'Pilih kondisi laut')) + this.q('cuaca', 'Weather (cuaca)', this.selMaster('cuaca', 'cuaca', 'Pilih cuaca')) + '</div>';
+    },
+    function () {                                                       // 3 · Muatan
+      return this.q('pnp', 'Jumlah penumpang', this.stepper('pnp'), { wajib: true, bantu: 'Isi 0 bila tidak ada.' }) + this.q('kend', 'Jumlah kendaraan', this.stepper('kend'), { wajib: true, bantu: 'Isi 0 bila tidak ada.' });
+    },
+    function () {                                                       // 4 · BBM
+      var self = this, p = this.E.prev.prev;
+      var grup = function (x, nama, kelas) {
+        var kx = x.toLowerCase(), sebelum = p && p['rob' + x] !== '' && p['rob' + x] !== undefined ? 'Laporan sebelumnya: <b>' + fmt.angka(p['rob' + x]) + ' L</b>' : 'Belum ada laporan sebelumnya';
+        return '<div class="q-grup ' + kelas + '"><header><span>' + nama + '</span><small>' + sebelum + '</small></header><div class="isi">' +
+          self.fld('rob' + x, 'ROB ' + x + ' (L)', self.inp('rob' + x, 'angka'), { wajib: x !== 'LO' }) + self.fld(kx + 'Rec', x + ' REC (L)', self.inp(kx + 'Rec', 'angka', { ph: '0' })) + self.fld(kx + 'Trans', x + ' TRANS (L)', self.inp(kx + 'Trans', 'angka', { ph: '0' })) +
+          '<div class="kons" id="kons_' + x + '" style="grid-column:1/-1"></div>' + (x === 'FO' ? '<div id="anomFO" style="grid-column:1/-1"></div>' : '') + '</div></div>';
+      };
+      return '<div class="peringatan info">' + ikon('info') + '<span>ROB = sisa di kapal saat tiba. REC = penerimaan, TRANS = pemindahan keluar. Pemakaian (CONS) dihitung otomatis dari laporan sebelumnya.</span></div>' +
+        grup('FO', 'Bahan Bakar (FO)', 'fo') + grup('FW', 'Air Tawar (FW)', 'fw') + grup('LO', 'Pelumas (LO)', 'lo');
+    },
+    function () {                                                       // 5 · Tinjau
+      var E = this.E, c = this.hitung(), h = c.h, d = c.d, kap = c.kap, sel = Rumus.selisih(h.foCons, h.engine, c.std), md = this.masaDepan(d, kap), anomali = h.statusFO === 'ANOMALI';
+      var cell = function (label, nilai, satuan, lebar) { return '<div class="sel' + (lebar ? ' lebar' : '') + '"><small>' + label + '</small><b>' + nilai + (satuan ? ' <small>' + satuan + '</small>' : '') + '</b></div>'; };
+      var w = h.peringatan.filter(function (x) { return x.indexOf('ANOMALI:') !== 0; }); if (md) w.unshift(md.pesan);
+      return '<div class="tinjau-kartu"><small>' + (E.mode === 'koreksi' ? 'Koreksi laporan' : 'Ringkasan laporan') + '</small><b>KMP. ' + esc(kap.nama || namaRef('kapal', d.idKapal)) + '</b><div class="rute">' + esc(d.pelBerangkat || '—') + ikon('arrowR') + esc(d.pelTiba || '—') + '</div>' +
+        '<small>Berangkat ' + fmt.tgl(d.tglBerangkat) + ' · unberth ' + esc(d.unberth || '-') + ' → tiba ' + fmt.tgl(d.tglTiba) + ' · ARR ' + esc(d.jamTiba || '-') + ' · berth ' + esc(d.berth || '-') + '</small></div>' +
+        '<div class="tinjau-grid">' + cell('Sailing (UNBERTH → ARR TIME)', fmt.durasi(h.sailing), 'jam') + cell('Standby', fmt.durasi(h.standby), 'jam') + cell('Engine', fmt.durasi(h.engine), 'jam') + cell('Jarak', fmt.angka(h.jarak, 1), 'NM') +
+        cell('FO CONS', fmt.angka(h.foCons, 0), 'L') + cell('FO / Jam', fmt.angka(h.foJam, 1), 'L') + cell('FW CONS', fmt.angka(h.fwCons, 0), 'L') + cell('LO CONS', fmt.angka(h.loCons, 0), 'L') +
+        '<div class="sel lebar"><small>Status FO' + (c.std ? ' · standar ' + fmt.angka(c.std, 1) + ' L/jam' : '') + '</small><b>' + pilFO(h.statusFO) + (sel ? ' <span class="' + (sel.liter > 0 ? 'teks-bahaya' : 'teks-sukses') + '" style="font-size:14px">' + (sel.liter > 0 ? '+' : '') + fmt.angka(sel.liter, 0) + ' L (' + (sel.perJam > 0 ? '+' : '') + fmt.angka(sel.perJam, 1) + ' L/jam vs standar)</span>' : '') + '</b></div></div>' +
+        (anomali ? '<div class="peringatan anomali">' + ikon('alert') + '<div><b>ANOMALI</b> — ' + esc(h.alasanAnomali) + '<br>Pastikan angka sesuai kondisi aktual, lalu jelaskan penyebabnya di <b>Remarks</b> (wajib).</div></div>' : '') +
+        (w.length ? '<div class="peringatan waspada">' + ikon('alert') + '<div><b>Peringatan</b><ul>' + w.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>' : '') +
+        (!E.prev.prev ? '<div class="peringatan info">' + ikon('info') + '<span>Belum ada laporan sebelumnya dari kapal ini, jadi pemakaian BBM (CONS) belum dapat dihitung.</span></div>' : '') +
+        this.q('remarks', 'Remarks' + (anomali ? ' <span class="wajib">(wajib)</span>' : ''), '<textarea class="inp" id="e_remarks" name="remarks" maxlength="1000" placeholder="' + (anomali ? 'Jelaskan penyebab ANOMALI (min. 5 karakter)' : 'Catatan tambahan (opsional)') + '">' + esc(this.nilai('remarks')) + '</textarea>', { bantu: anomali ? 'Wajib diisi untuk laporan berstatus ANOMALI.' : '' });
+    }
+  ],
+
+  /* ---------- navigasi langkah ---------- */
+  ke: function (i, baru, fokusNama) {
+    var E = this.E; E.langkah = i; E.maks = Math.max(E.maks, i); this.tampil(fokusNama);
+    var b = $('#wBadan', E.el); b.scrollTop = 0;
+  },
+  tampil: function (fokusNama) {
+    var E = this.E, i = E.langkah, L = this.LANGKAH[i], self = this, b = $('#wBadan', E.el);
+    b.innerHTML = '<div class="w-judul-langkah"><b>' + esc(L.judul) + '</b><span>' + esc(L.sub) + '</span></div>' + (E.banner ? '<div class="peringatan bahaya">' + ikon('xc') + '<span>' + esc(E.banner) + '</span></div>' : '') + this.hal[i].call(this);
+    Object.keys(E.galat).forEach(function (k) { if (self.langkahDari(k) === i) self.setGalat(k, E.galat[k]); });
+    $('#wSub', E.el).textContent = 'Langkah ' + (i + 1) + ' dari ' + this.LANGKAH.length + ' · ' + L.judul;
+    $('#wLangkah', E.el).innerHTML = this.LANGKAH.map(function (x, j) { return '<button type="button" data-ke="' + j + '" class="' + (j === i ? 'aktif' : j <= E.maks ? 'selesai' : '') + '" aria-label="Langkah ' + (j + 1) + ': ' + esc(x.judul) + '"' + (j === i ? ' aria-current="step"' : '') + (j > E.maks ? ' disabled' : '') + '></button>'; }).join('');
+    var terakhir = i === this.LANGKAH.length - 1;
+    $('#wMundur', E.el).style.visibility = i === 0 ? 'hidden' : 'visible';
+    $('#wMaju', E.el).innerHTML = terakhir ? (E.mode === 'koreksi' ? ikon('check', 'k') + '<span>Simpan Koreksi</span>' : ikon('send', 'k') + '<span>Kirim Laporan</span>') : '<span>Lanjut</span>' + ikon('chevR', 'k');
+    this.langsung();
+    var pertama = fokusNama ? $('[name="' + fokusNama + '"]', b) : (window.matchMedia && window.matchMedia('(min-width: 601px)').matches ? $('input:not([type=hidden]):not([readonly]), select, textarea', b) : null);
+    if (pertama) setTimeout(function () { try { var ak = document.activeElement; if (!pertama.isConnected || (!fokusNama && ak && b.contains(ak) && /^(INPUT|SELECT|TEXTAREA)$/.test(ak.tagName))) return; pertama.focus({ preventScroll: true }); if (fokusNama) pertama.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { } }, 30);
+  },
+  /* pembaruan hitung otomatis di langkah yang sedang tampil */
+  langsung: function () {
+    var E = this.E; if (!E || E.selesai) return;
+    if (E.langkah === 1) {
+      var c = this.hitung(), h = c.h, el = $('#hintWaktu', E.el); if (!el) return;
+      var md = this.masaDepan(c.d, c.kap);
+      var adaS = h.sailing !== '' && h.sailing !== null;
+      el.style.display = adaS || md ? '' : 'none';
+      el.className = 'peringatan ' + (md || (adaS && h.sailing <= 0) ? 'waspada' : 'info');
+      el.innerHTML = ikon('clock') + '<span>' + (adaS ? 'Sailing <b>' + fmt.durasi(h.sailing) + '</b> jam · Standby <b>' + fmt.durasi(h.standby) + '</b> jam' : '') + (h.peringatan.filter(function (x) { return x.indexOf('ANOMALI:') !== 0 && x.indexOf('ROB') !== 0; }).map(function (x) { return '<br>' + esc(x); }).join('')) + (md ? '<br>' + esc(md.pesan) : '') + '</span>';
+    } else if (E.langkah === 4) {
+      var c2 = this.hitung(), h2 = c2.h;
+      [['FO', h2.foCons], ['FW', h2.fwCons], ['LO', h2.loCons]].forEach(function (x) {
+        var k = $('#kons_' + x[0], E.el), p = E.prev.prev; if (!k) return;
+        k.innerHTML = x[1] !== '' && x[1] !== null ? '<span class="sebelumnya">Pemakaian ' + x[0] + ' (CONS): <b>' + fmt.angka(x[1], 0) + ' L</b></span>' : '<span class="sebelumnya">' + (p ? 'Pemakaian dihitung setelah ROB terisi.' : 'Pemakaian belum dapat dihitung (belum ada laporan sebelumnya).') + '</span>';
+      });
+      var a = $('#anomFO', E.el); if (a) a.innerHTML = h2.statusFO === 'ANOMALI' ? '<div class="peringatan anomali">' + ikon('alert') + '<span><b>ANOMALI:</b> ' + esc(h2.alasanAnomali) + ' Periksa kembali angka ROB / REC / TRANS.</span></div>' : h2.statusFO === 'BOROS' ? '<div class="peringatan waspada">' + ikon('alert') + '<span>' + esc(h2.peringatan.filter(function (x) { return x.indexOf('FO/jam') === 0; })[0] || 'FO/jam di atas standar kapal.') + '</span></div>' : '';
+    } else if (E.langkah === 5 && !E.menggambar) {
+      E.menggambar = true; var yg = document.activeElement, fokus = yg && yg.name === 'remarks'; this.tampilTinjauUlang(fokus); E.menggambar = false;
+    }
+  },
+  tampilTinjauUlang: function (fokus) {      // data sebelumnya (prev) bisa tiba terlambat: perbarui kartu tanpa menghapus isi Remarks
+    var E = this.E, b = $('#wBadan', E.el); if (!b) return;
+    var rm = $('[name=remarks]', b), nilai = rm ? rm.value : '';
+    if (this._hashTinjau === hashData([this.data(), E.prev.prev && E.prev.prev.id, E.galat])) return;
+    var scroll = b.scrollTop; this._hashTinjau = hashData([this.data(), E.prev.prev && E.prev.prev.id, E.galat]);
+    E.v.remarks = nilai || E.v.remarks; b.innerHTML = '<div class="w-judul-langkah"><b>' + esc(this.LANGKAH[5].judul) + '</b><span>' + esc(this.LANGKAH[5].sub) + '</span></div>' + (E.banner ? '<div class="peringatan bahaya">' + ikon('xc') + '<span>' + esc(E.banner) + '</span></div>' : '') + this.hal[5].call(this);
+    Object.keys(E.galat).forEach(function (k) { Entri.setGalat(k, E.galat[k]); }); b.scrollTop = scroll;
+    if (fokus) { var r2 = $('[name=remarks]', b); if (r2) { r2.focus({ preventScroll: true }); try { r2.setSelectionRange(r2.value.length, r2.value.length); } catch (e) { } } }
+  },
+  mundur: function () { var E = this.E; if (E.langkah > 0) this.ke(E.langkah - 1); },
+  maju: function () {
+    var E = this.E; if (E.selesai || E.sibuk) return;
+    if (E.langkah < this.LANGKAH.length - 1) { var g = this.cek(E.langkah); if (Object.keys(g).length) return this.tunjukGalat(g); this.ke(E.langkah + 1); }
+    else this.simpan(true, $('#wMaju', E.el));
+  },
+  tunjukGalat: function (g) {
+    var E = this.E, self = this, pertama = null;
+    Object.keys(g).forEach(function (k) { self.setGalat(k, g[k]); if (!pertama && $('[name="' + k + '"]', E.el)) pertama = k; });
+    if (pertama) { var i = $('[name="' + pertama + '"]', E.el); try { i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { } }
+    toast('waspada', 'Lengkapi isian bertanda merah.');
   },
 
-  simpan: function (ctx, form, btn, kirim, id, mode) {
-    bersihkanGalat(form);
-    var d = nilaiForm(form), self = this;
-    if (kirim) {
-      var f = {}, wajib = { idKapal: 'Pilih kapal.', tglBerangkat: 'Wajib diisi.', unberth: 'Wajib diisi.', pelBerangkat: 'Wajib diisi.', pelTiba: 'Wajib diisi.', tglTiba: 'Wajib diisi.', berth: 'Wajib diisi.', speed: 'Wajib diisi.', robFO: 'Wajib diisi.', robFW: 'Wajib diisi.', pnp: 'Wajib diisi (0 bila kosong).', kend: 'Wajib diisi (0 bila kosong).' };
-      Object.keys(wajib).forEach(function (k) { if (d[k] === '') f[k] = wajib[k]; });
-      if (d.pelBerangkat && d.pelBerangkat === d.pelTiba) f.pelTiba = 'Tidak boleh sama dengan pelabuhan berangkat.';
-      if (Object.keys(f).length) { galatForm(form, f); toast('waspada', 'Lengkapi isian bertanda merah.'); return; }
-    } else if (!d.tglBerangkat) { galatForm(form, { tglBerangkat: 'Tanggal berangkat wajib untuk draft.' }); return; }
+  /* ---------- validasi sisi klien (aturan server tetap berlaku) ---------- */
+  cek: function (i) {
+    var E = this.E, d = this.data(), g = {}, L = this.LANGKAH[i], kap = this.kapalDipilih(), self = this, o = this.opsiPelabuhan(kap);
+    this.WAJIB.forEach(function (w) { if (L.f.indexOf(w[0]) > -1 && d[w[0]] === '') g[w[0]] = w[1] + ' wajib diisi.'; });
+    this.ANGKA.forEach(function (k) { if (L.f.indexOf(k) > -1 && d[k] !== '' && !self.angkaOk(d[k])) g[k] = 'Isi angka (≥ 0), mis. 125 atau 6.5.'; });
+    ['pnp', 'kend'].forEach(function (k) { if (L.f.indexOf(k) > -1 && d[k] !== '' && !g[k] && !/^\d+$/.test(d[k])) g[k] = 'Harus bilangan bulat.'; });
+    if (i === 0) {
+      var nama = o.daftar.map(function (p) { return String(p.nama).toUpperCase(); });
+      ['pelBerangkat', 'pelTiba'].forEach(function (k) { if (d[k] && !g[k] && nama.indexOf(d[k].toUpperCase()) < 0) g[k] = 'Pilih pelabuhan dari daftar' + (o.dariRute ? ' rute kapal' : '') + '.'; });
+      if (d.pelBerangkat && d.pelBerangkat === d.pelTiba && !g.pelTiba) g.pelTiba = 'Pelabuhan tujuan tidak boleh sama dengan pelabuhan tolak.';
+    }
+    if (i === 1) {
+      var dep = Rumus.titik(d.tglBerangkat, d.unberth), arr = Rumus.titik(d.tglTiba, d.jamTiba), brt = Rumus.titik(d.tglTiba, d.berth), fw = Rumus.titik(d.tglTiba, d.fwe);
+      if (dep !== null && arr !== null && arr <= dep && !g.jamTiba) g.jamTiba = 'ARR TIME harus setelah UNBERTH (' + d.unberth + ').';
+      if (arr !== null && brt !== null && brt < arr && !g.berth) g.berth = 'BERTH tidak boleh sebelum ARR TIME.';
+      if (arr !== null && fw !== null && fw < arr && !g.fwe) g.fwe = 'FWE tidak boleh sebelum ARR TIME.';
+    }
+    return g;
+  },
+  cekSemua: function () {
+    var g = {}, self = this, d = this.data(), kap = this.kapalDipilih();
+    for (var i = 0; i < this.LANGKAH.length; i++) { var x = this.cek(i); Object.keys(x).forEach(function (k) { if (!g[k]) g[k] = x[k]; }); }
+    var md = this.masaDepan(d, kap); if (md && !g[md.field]) g[md.field] = md.pesan;
+    var h = this.hitung().h; if (h.statusFO === 'ANOMALI' && d.remarks.length < 5 && !g.remarks) g.remarks = 'Jelaskan penyebab ANOMALI (min. 5 karakter). ' + h.alasanAnomali;
+    return g;
+  },
+
+  /* ---------- simpan / kirim ---------- */
+  simpan: function (kirim, btn) {
+    var E = this.E, self = this; if (E.sibuk) return;
+    var d = this.data();
+    if (kirim) { var g = this.cekSemua(); if (Object.keys(g).length) { toast('waspada', 'Lengkapi isian bertanda merah.'); return this.terapkanGalat(g, 'Periksa kembali isian yang ditandai merah.'); } }
+    else if (!d.idKapal || !d.tglBerangkat) return this.terapkanGalat({ tglBerangkat: 'Tanggal berangkat wajib untuk draft.' }, '');
+    E.banner = '';
     var jalan = function (alasan) {
-      var aksi = mode === 'koreksi' ? 'laporan.koreksi' : 'laporan.simpan';
-      var payload = mode === 'koreksi' ? { id: id, data: d, alasan: alasan } : { id: id || undefined, kirim: kirim, data: d };
+      var aksi = E.mode === 'koreksi' ? 'laporan.koreksi' : 'laporan.simpan';
+      var payload = E.mode === 'koreksi' ? { id: E.id, data: d, alasan: alasan } : { id: E.id || undefined, kirim: kirim, data: d };
       var berikut = { idKapal: d.idKapal, tglBerangkat: d.tglTiba || d.tglBerangkat, unberth: '23:59', kecuali: '' };
-      return sibuk(btn, T(aksi, payload, { sesudah: kirim && mode !== 'koreksi' ? [['laporan.prev', berikut]] : null })).then(function (res) {
-        try { sessionStorage.removeItem('ptp_entri_' + Sesi.uid); } catch (e) { }
-        if (mode === 'koreksi') { toast('sukses', res.pesan); return Router.ke('#/laporan/' + id); }
-        if (!kirim) { toast('sukses', res.pesan); if (!id) history.replaceState(null, '', '#/entry?id=' + res.id); return Router.tampilkan({ redup: true }); }
-        self.sukses(ctx, res, d);
-      }, function (er) { if (er.fields) galatForm(form, er.fields); galat(er); });
+      E.sibuk = true;
+      return sibuk(btn, T(aksi, payload, { sesudah: kirim && E.mode !== 'koreksi' ? [['laporan.prev', berikut]] : null })).then(function (res) {
+        E.sibuk = false; E.segar = true; E.kotor = false; try { sessionStorage.removeItem('ptp_entri_' + Sesi.uid); } catch (e) { }
+        if (E.mode === 'koreksi') { toast('sukses', res.pesan); var id = E.id; self.tutup(); return Router.ke('#/laporan/' + id); }
+        if (!kirim) { toast('sukses', res.pesan || 'Draft tersimpan.'); return self.tutup(); }
+        self.berhasil(res, d);
+      }, function (er) {
+        E.sibuk = false;
+        if (er.fields && Object.keys(er.fields).length) {
+          var dup = Object.keys(er.fields).filter(function (k) { return /^DITOLAK/.test(er.fields[k]); })[0];
+          self.terapkanGalat(er.fields, dup ? er.fields[dup] : er.message);
+        } else galat(er);
+      });
     };
-    if (mode === 'koreksi') return konfirmasi({ judul: 'Simpan koreksi?', pesan: 'Koreksi akan menaikkan versi laporan dan tercatat di Audit Log.', ok: 'Simpan koreksi', alasan: true }).then(function (k) { if (k) jalan(k.alasan); });
+    if (E.mode === 'koreksi') return konfirmasi({ judul: 'Simpan koreksi?', pesan: 'Koreksi akan menaikkan versi laporan dan tercatat di Audit Log.', ok: 'Simpan koreksi', alasan: true }).then(function (k) { if (k) jalan(k.alasan); });
     if (!kirim) return jalan('');
-    var h = Rumus.hitung(d, null, '', 0);
-    konfirmasi({ judul: 'Kirim laporan?', ok: 'Kirim', pesan: '<b>Laporan yang sudah dikirim tidak dapat diubah.</b> Pastikan seluruh data perjalanan dan ROB sudah sesuai kondisi aktual.<br><br>KMP. ' + esc(namaRef('kapal', d.idKapal)) + ' · ' + esc(d.pelBerangkat) + ' → ' + esc(d.pelTiba) + '<br>Tiba ' + fmt.tgl(d.tglTiba) + ' ' + esc(d.berth) + ' · Sailing ' + fmt.durasi(h.sailing) + ' jam · Pnp ' + esc(d.pnp) + ' · Kend ' + esc(d.kend) })
+    var h = this.hitung().h;
+    konfirmasi({ judul: 'Kirim laporan?', ok: 'Kirim', pesan: '<b>Laporan yang sudah dikirim tidak dapat diubah.</b> Pastikan seluruh data perjalanan dan ROB sesuai kondisi aktual.<br><br>KMP. ' + esc(namaRef('kapal', d.idKapal)) + ' · ' + esc(d.pelBerangkat) + ' → ' + esc(d.pelTiba) + '<br>Tiba ' + fmt.tgl(d.tglTiba) + ' ' + esc(d.jamTiba) + ' · Sailing ' + fmt.durasi(h.sailing) + ' jam · Pnp ' + esc(d.pnp) + ' · Kend ' + esc(d.kend) })
       .then(function (k) { if (k) jalan(''); });
   },
-
-  sukses: function (ctx, res, d) {
-    var L = res.laporan;
-    modal({ judul: 'Laporan terkirim', tanpaFokus: true, isi: '<div class="peringatan sukses">' + ikon('checkc') + '<span>' + esc(res.pesan) + '</span></div>' +
+  berhasil: function (res, d) {
+    var E = this.E, self = this, L = res.laporan; E.selesai = true;
+    $('#wSub', E.el).textContent = 'Laporan terkirim'; $('#wLangkah', E.el).innerHTML = '';
+    $('#wBadan', E.el).innerHTML = '<div class="selesai-daftar"><span class="ceklis">' + ikon('check', 'b') + '</span><h2>Laporan terkirim</h2><p class="sub" style="margin:0;color:var(--teks-2)">' + esc(res.pesan) + '</p></div>' +
       '<dl class="dl"><div><dt>Kapal</dt><dd>KMP. ' + esc(L.namaKapal) + '</dd></div><div><dt>Rute</dt><dd>' + esc(L.pelBerangkat) + ' → ' + esc(L.pelTiba) + '</dd></div>' +
-      '<div><dt>Jarak</dt><dd>' + fmt.angka(L.jarak, 1) + ' NM</dd></div><div><dt>FO CONS</dt><dd>' + fmt.angka(L.foCons, 0) + ' L</dd></div><div><dt>FO / Jam</dt><dd>' + fmt.angka(L.foJam, 1) + ' L</dd></div><div><dt>Status FO</dt><dd>' + pilFO(L.statusFO) + '</dd></div></dl>' +
-      (res.peringatan && res.peringatan.length ? '<div class="peringatan waspada">' + ikon('alert') + '<div><ul style="margin:0">' + res.peringatan.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>' : ''),
-      tombol: [
-        { teks: ikon('eye', 'k') + 'Lihat laporan', kelas: 'netral', aksi: function () { Router.ke('#/laporan/' + res.id); } },
-        { teks: ikon('plus', 'k') + 'Perjalanan berikutnya', kelas: 'primer', aksi: function () {
-          HST.entry = HST.entry || {};
-          HST.entry.lanjut = { idKapal: d.idKapal, tglBerangkat: d.tglTiba, tglTiba: d.tglTiba, pelBerangkat: d.pelTiba, pelTiba: d.pelBerangkat, laut: d.laut, cuaca: d.cuaca, course: '', speed: '', wind: d.wind };
-          if (location.hash === '#/entry') Router.tampilkan(); else Router.ke('#/entry');
-        } }
-      ] });
+      '<div><dt>Jarak</dt><dd>' + fmt.angka(L.jarak, 1) + ' NM</dd></div><div><dt>Sailing · Standby</dt><dd>' + fmt.durasi(L.sailing) + ' · ' + fmt.durasi(L.standby) + ' jam</dd></div><div><dt>FO CONS</dt><dd>' + fmt.angka(L.foCons, 0) + ' L</dd></div><div><dt>FO / Jam</dt><dd>' + fmt.angka(L.foJam, 1) + ' L</dd></div><div><dt>Status FO</dt><dd>' + pilFO(L.statusFO) + '</dd></div></dl>' +
+      (res.peringatan && res.peringatan.length ? '<div class="peringatan waspada">' + ikon('alert') + '<div><ul style="margin:0;padding-left:18px">' + res.peringatan.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>' : '');
+    $('#wKaki', E.el).innerHTML = '<button class="btn netral" type="button" data-selesai="lihat">' + ikon('eye', 'k') + '<span>Lihat laporan</span></button><div class="kanan"><button class="btn hantu" type="button" data-selesai="tutup"><span>Selesai</span></button><button class="btn primer" type="button" data-selesai="lanjut">' + ikon('plus', 'k') + '<span>Perjalanan berikutnya</span></button></div>';
+    E.el.addEventListener('click', function (e) {
+      var t = e.target.closest('[data-selesai]'); if (!t) return;
+      var jenis = t.dataset.selesai; self.tutup();
+      if (jenis === 'lihat') Router.ke('#/laporan/' + res.id);
+      else if (jenis === 'lanjut') self.buka({ lanjut: { idKapal: d.idKapal, tglBerangkat: d.tglTiba, tglTiba: d.tglTiba, pelBerangkat: d.pelTiba, pelTiba: d.pelBerangkat, laut: d.laut, cuaca: d.cuaca, wind: d.wind } });
+    });
+    E.el.querySelector('[data-w=tutup]').setAttribute('data-selesai', 'tutup');
+  }
+};
+
+/* Halaman #/entry: tombol buka popup + draft milik pengguna. Popup otomatis terbuka saat menu dipilih. */
+function payloadDraft(periode) { return { periode: periode, hal: 1, per: 25, status: 'DRAFT' }; }
+Router.daftar('entry', {
+  judul: 'Entry Data', kerangka: 'tabel',
+  muat: function () { var p = periodeKini(); return [['laporan.list', payloadDraft(p)], ['laporan.list', payloadDraft(geserBulan(p, -1))]]; },
+  render: function (ctx) {
+    var p = periodeKini();
+    return Promise.all(this.muat().map(function (x) { return Q(x[0], x[1]); })).then(function (h) {
+      if (ctx.basi()) return;
+      var draft = h[0].rows.concat(h[1].rows).filter(function (r) { return r.dibuatOleh === Sesi.uid; });
+      var html = '<div class="kepala"><div><h1>Entry Data</h1><p>Isi laporan setelah kapal <b>tiba</b> di pelabuhan tujuan — gunakan data aktual, bukan estimasi.</p></div><div class="aksi"><button class="btn primer" type="button" data-aksi="baru">' + ikon('plus', 'k') + 'Laporan baru</button></div></div>';
+      html += '<div class="grid g-2"><section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('edit') + 'Cara mengisi</h2></div><div class="ki"><ol style="margin:0;padding-left:20px;display:grid;gap:8px;color:var(--teks-2)">' +
+        '<li><b style="color:var(--teks)">Rute</b> — pilih kapal, pelabuhan tolak dan tujuan (mengikuti rute kapal).</li><li><b style="color:var(--teks)">Waktu</b> — SBE, Unberth, Arr Time, Berth, FWE.</li><li><b style="color:var(--teks)">Navigasi &amp; cuaca</b> — course, speed, wind, laut, cuaca.</li>' +
+        '<li><b style="color:var(--teks)">Muatan</b> — penumpang dan kendaraan.</li><li><b style="color:var(--teks)">BBM</b> — ROB, REC, TRANS untuk FO, FW, LO.</li><li><b style="color:var(--teks)">Tinjau</b> — periksa hasil hitung otomatis lalu kirim.</li></ol></div></section>' +
+        '<section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('file') + 'Draft saya</h2><span class="sub-sel">' + draft.length + ' draft</span></div>' +
+        (draft.length ? '<div class="daftar-terbaru">' + draft.map(function (r) { return '<button type="button" class="item-terbaru" data-draft="' + esc(r.id) + '"><span class="ubin">' + ikon('pencil') + '</span><span class="isi"><b>KMP. ' + esc(r.namaKapal) + '</b><small>' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + ' · ' + fmt.tgl(r.tglBerangkat) + '</small></span><span class="status"><span class="teks-info">Lanjutkan</span></span></button>'; }).join('') + '</div>'
+          : kosong('Tidak ada draft', 'Draft yang Anda simpan muncul di sini.')) + '</section></div>';
+      ctx.el.innerHTML = html;
+      ctx.aksi('baru', function () { Entri.buka({}); });
+      ctx.on('click', '[data-draft]', function (e, t) { Entri.buka({ id: t.dataset.draft }); });
+      if (!ctx.ulang && !ctx.q.tutup) ctx.nanti(function () { Entri.buka(ctx.q.id ? { id: ctx.q.id } : {}); });
+    });
   }
 });

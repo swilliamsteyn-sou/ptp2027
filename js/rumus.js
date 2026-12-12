@@ -1,15 +1,16 @@
 /* Disalin otomatis dari backend/Rumus.gs oleh alat/bangun.js — jangan diedit di sini. */
 /**
- * Rumus.gs — Rumus turunan laporan Port to Port, PERSIS mengikuti sheet "KAPAL" di Excel lama.
- * Berkas ini murni (tanpa API Google) dan identik dengan frontend js/rumus.js,
- * sehingga ringkasan otomatis di form sama dengan yang disimpan server.
+ * Rumus.gs — Rumus turunan laporan Port to Port (revisi v1.1.0). Murni (tanpa API Google) dan identik
+ * dengan frontend js/rumus.js, sehingga ringkasan otomatis di form sama dengan yang disimpan server.
  *
- *   Standby  = UNBERTH − SBE
- *   Sailing  = (ARR DATE + BERTH) − (DEPT DATE + UNBERTH)
- *   Engine   = (ARR DATE + FWE) − (DEPT DATE + SBE); bila FWE kosong → (ARR DATE + BERTH) − (DEPT DATE + SBE)
+ *   Sailing  = ARR TIME − UNBERTH            (jam lepas sampai jam tiba)
+ *   Standby  = (UNBERTH − SBE) + (BERTH/FWE − ARR TIME)   (FWE dipakai bila terisi, selain itu BERTH)
+ *   Engine   = (FWE atau BERTH) − (SBE atau UNBERTH)      (= Sailing + Standby)
  *   Jarak NM = SPEED × Sailing (jam)
  *   FO CONS  = (ROB FO sebelumnya − ROB FO sekarang) + FO REC − FO TRANS   (sama untuk FW & LO)
  *   FO/Jam   = FO CONS ÷ Engine (jam) · FO/NM = FO CONS ÷ Jarak
+ *   Status FO: ANOMALI bila ROB FO ≤ 0, FO CONS ≤ 0, atau FO/jam < batas% dari standar (bawaan 50%);
+ *              BOROS bila FO/jam > standar × (1 + toleransi%); selain itu NORMAL.
  */
 var Rumus = (function () {
   function kosong(v) { return v === '' || v === null || v === undefined; }
@@ -34,17 +35,27 @@ var Rumus = (function () {
   /**
    * r     : baris laporan (string tgl 'yyyy-MM-dd', jam 'HH:mm', angka)
    * prev  : laporan TERKIRIM sebelumnya dari kapal yang sama (atau null)
-   * standar : standar FO/jam kapal (L/jam), toleransi : persen
+   * standar : standar FO/jam kapal (L/jam), toleransi : persen di atas standar (BOROS),
+   * batasAnomali : persen dari standar di bawahnya dianggap ANOMALI (bawaan 50)
    */
-  function hitung(r, prev, standar, toleransi) {
+  function hitung(r, prev, standar, toleransi, batasAnomali) {
     var sbe = titik(r.tglBerangkat, r.sbe), unb = titik(r.tglBerangkat, r.unberth);
     var berth = titik(r.tglTiba, r.berth), fwe = titik(r.tglTiba, r.fwe);
-    var standby = null, sailing = null, engine = null;
-    if (sbe !== null && unb !== null) { standby = unb - sbe; if (standby < 0) standby += 24; }
-    if (unb !== null && berth !== null) sailing = berth - unb;
+    var arr = titik(r.tglTiba, kosong(r.jamTiba) ? r.berth : r.jamTiba);   // ARR TIME (bila kosong = jam sandar)
+    var akhir = fwe !== null ? fwe : berth;                                  // FWE bila terisi, selain itu BERTH
+    var standby = null, sailing = null, engine = null, w = [];
+    if (unb !== null && arr !== null) sailing = arr - unb;
+    if (unb !== null) {
+      var s1 = 0, s2 = 0;
+      if (sbe !== null) { s1 = unb - sbe; if (s1 < 0) s1 += 24; }
+      if (arr !== null && akhir !== null) {
+        s2 = akhir - arr;
+        if (s2 < 0) { w.push('ARR TIME harus sebelum atau sama dengan jam ' + (fwe !== null ? 'FWE' : 'BERTH') + '.'); s2 = 0; }
+      }
+      standby = s1 + s2;
+    }
     var mulaiMesin = sbe !== null ? sbe : unb;
-    if (mulaiMesin !== null && fwe !== null) engine = fwe - mulaiMesin;
-    else if (mulaiMesin !== null && berth !== null) engine = berth - mulaiMesin;
+    if (mulaiMesin !== null && akhir !== null) engine = akhir - mulaiMesin;
     var speed = num(r.speed);
     var jarak = speed !== null && sailing !== null && sailing > 0 ? speed * sailing : null;
     var fo = prev ? cons(prev.robFO, r.robFO, r.foRec, r.foTrans) : null;
@@ -52,11 +63,15 @@ var Rumus = (function () {
     var lo = prev ? cons(prev.robLO, r.robLO, r.loRec, r.loTrans) : null;
     var foJam = fo !== null && engine ? fo / engine : null;
     var foNM = fo !== null && jarak ? fo / jarak : null;
-    var std = num(standar), tol = num(toleransi) || 0, status = '';
-    if (std && foJam !== null) status = foJam > std * (1 + tol / 100) ? 'BOROS' : 'NORMAL';
+    var std = num(standar), tol = num(toleransi) || 0, bt = num(batasAnomali); if (bt === null || bt < 0) bt = 50;
+    var robFO = num(r.robFO), alasanAnomali = '', status = '';
+    if (robFO !== null && robFO <= 0) alasanAnomali = 'ROB FO bernilai ' + robFO + ' (tidak masuk akal).';
+    else if (fo !== null && fo <= 0) alasanAnomali = 'Pemakaian FO (FO CONS) ' + bulat(fo, 2) + ' L bernilai nol/negatif.';
+    else if (std && foJam !== null && foJam < std * bt / 100) alasanAnomali = 'FO/jam ' + bulat(foJam, 1) + ' L kurang dari ' + bt + '% standar kapal (' + std + ' L/jam).';
+    if (alasanAnomali) status = 'ANOMALI';
+    else if (std && foJam !== null) status = foJam > std * (1 + tol / 100) ? 'BOROS' : 'NORMAL';
 
-    var w = [];
-    if (sailing !== null && sailing <= 0) w.push('Waktu sandar (BERTH) harus setelah waktu lepas (UNBERTH).');
+    if (sailing !== null && sailing <= 0) w.push('Waktu tiba (ARR TIME) harus setelah waktu lepas (UNBERTH).');
     if (sailing !== null && sailing > 72) w.push('Durasi pelayaran lebih dari 72 jam. Periksa tanggal tiba.');
     if (prev) {
       [['FO', 'robFO', 'foRec'], ['FW', 'robFW', 'fwRec'], ['LO', 'robLO', 'loRec']].forEach(function (x) {
@@ -64,14 +79,21 @@ var Rumus = (function () {
         if (a !== null && b !== null && b > a && !num(r[x[2]])) w.push('ROB ' + x[0] + ' (' + b + ') lebih tinggi dari laporan sebelumnya (' + a + ') tanpa ' + x[0] + ' REC.');
       });
     }
-    if (fo !== null && fo < 0) w.push('FO CONS bernilai negatif. Periksa ROB FO, FO REC, dan FO TRANS.');
-    if (status === 'BOROS') w.push('FO/jam ' + bulat(foJam, 1) + ' L melebihi standar kapal ' + std + ' L (+' + tol + '%).');
+    if (status === 'ANOMALI') w.push('ANOMALI: ' + alasanAnomali + ' Pastikan data aktual dan isi Remarks.');
+    if (status === 'BOROS') w.push('FO/jam ' + bulat(foJam, 1) + ' L melebihi standar kapal ' + std + ' L' + (tol ? ' (+' + tol + '%)' : '') + '.');
 
     return {
       standby: bulat(standby, 4), sailing: bulat(sailing, 4), engine: bulat(engine, 4), jarak: bulat(jarak, 2),
       foCons: bulat(fo, 2), fwCons: bulat(fw, 2), loCons: bulat(lo, 2), foJam: bulat(foJam, 2), foNM: bulat(foNM, 2),
-      statusFO: status, peringatan: w
+      statusFO: status, peringatan: w, alasanAnomali: alasanAnomali
     };
+  }
+
+  /* Selisih terhadap standar: liter (FO CONS − standar × Engine) dan L/jam (FO/jam − standar). Null bila tidak dapat dihitung. */
+  function selisih(foCons, engine, standar) {
+    var f = num(foCons), e = num(engine), s = num(standar);
+    if (f === null || !e || !s) return null;
+    return { liter: f - s * e, perJam: f / e - s };
   }
 
   /* Kunci urut kronologis: tanggal berangkat + jam lepas (atau SBE) */
@@ -79,5 +101,5 @@ var Rumus = (function () {
   function waktuTiba(r) { return titik(r.tglTiba, r.berth || r.jamTiba); }
   function jamKeTeks(j) { if (kosong(j) || !isFinite(j)) return '-'; var m = Math.round(Number(j) * 60), neg = m < 0; m = Math.abs(m); return (neg ? '-' : '') + Math.floor(m / 60) + ':' + ('0' + (m % 60)).slice(-2); }
 
-  return { hitung: hitung, urutan: urutan, waktuTiba: waktuTiba, titik: titik, hari: hari, menit: menit, num: num, jamKeTeks: jamKeTeks, bulat: bulat };
+  return { hitung: hitung, selisih: selisih, urutan: urutan, waktuTiba: waktuTiba, titik: titik, hari: hari, menit: menit, num: num, jamKeTeks: jamKeTeks, bulat: bulat };
 })();

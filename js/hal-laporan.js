@@ -34,23 +34,24 @@ Router.daftar('laporan', {
       var R = d.ringkasan;
       var html = '<div class="kepala"><div><h1>Laporan Port to Port</h1><p>Riwayat laporan perjalanan ' + fmt.periode(f.periode) + '.</p></div><div class="aksi">' +
         '<button class="btn netral" data-aksi="pdf">' + ikon('printer', 'k') + 'Download PDF</button><button class="btn garis" data-aksi="excel">' + ikon('xls', 'k') + 'Download Excel</button>' +
-        (Sesi.boleh('entry') ? '<a class="btn primer" href="#/entry">' + ikon('plus', 'k') + 'Laporan baru</a>' : '') + '</div></div>';
+        (Sesi.boleh('entry') ? '<button class="btn primer" data-aksi="baru">' + ikon('plus', 'k') + 'Laporan baru</button>' : '') + '</div></div>';
       html += '<div class="strip" style="margin-bottom:16px"><div class="kartu mini"><small>Perjalanan</small><b>' + fmt.angka(R.trip) + '</b></div><div class="kartu mini"><small>Penumpang · Kendaraan</small><b>' + fmt.angka(R.pnp) + ' · ' + fmt.angka(R.kend) + '</b></div>' +
-        '<div class="kartu mini"><small>FO terpakai</small><b>' + fmt.angka(R.fo) + ' L</b></div><div class="kartu mini"><small>FO boros · Draft</small><b><span style="color:var(--bahaya)">' + R.boros + '</span> · ' + R.draft + '</b></div></div>';
+        '<div class="kartu mini"><small>FO terpakai</small><b>' + fmt.angka(R.fo) + ' L</b></div><div class="kartu mini"><small>Boros · Anomali · Draft</small><b><span class="teks-bahaya">' + fmt.angka(R.boros) + '</span> · <span class="teks-anomali">' + fmt.angka(R.anomali || 0) + '</span> · ' + fmt.angka(R.draft) + '</b></div></div>';
+      html += '<div class="g-info" style="margin-bottom:16px">' + kartuSelisih(R.selisih) + kartuLastRob(R.lastRob, f.periode) + '</div>';
       html += '<section class="kartu"><div class="filter">' + barFilter(st) +
         '<div class="fld"><label>Status</label><select class="inp" data-f="status"><option value="">Semua status</option><option value="TERKIRIM"' + (st.status === 'TERKIRIM' ? ' selected' : '') + '>Terkirim</option><option value="DRAFT"' + (st.status === 'DRAFT' ? ' selected' : '') + '>Draft</option></select></div>' +
-        '<div class="fld"><label>Status FO</label><select class="inp" data-f="statusFO"><option value="">Semua</option><option value="BOROS"' + (st.statusFO === 'BOROS' ? ' selected' : '') + '>Boros</option><option value="NORMAL"' + (st.statusFO === 'NORMAL' ? ' selected' : '') + '>Normal</option></select></div>' +
+        '<div class="fld"><label>Status FO</label><select class="inp" data-f="statusFO"><option value="">Semua</option><option value="ANOMALI"' + (st.statusFO === 'ANOMALI' ? ' selected' : '') + '>Anomali</option><option value="BOROS"' + (st.statusFO === 'BOROS' ? ' selected' : '') + '>Boros</option><option value="NORMAL"' + (st.statusFO === 'NORMAL' ? ' selected' : '') + '>Normal</option></select></div>' +
         '<div class="fld lebar"><label>Cari</label><div class="cari">' + ikon('search', 'k') + '<input class="inp" data-f="q" type="search" placeholder="Kapal, pelabuhan, ID…" value="' + esc(st.q || '') + '"></div></div>' +
         '<button class="btn hantu" data-aksi="reset" title="Reset filter">' + ikon('refresh', 'k') + 'Reset</button></div>';
-      if (!d.rows.length) html += kosong('Tidak ada laporan', 'Ubah periode atau filter, atau buat laporan baru setelah kapal tiba.', Sesi.boleh('entry') ? '<a class="btn primer" href="#/entry">' + ikon('plus') + 'Buat laporan</a>' : '');
+      if (!d.rows.length) html += kosong('Tidak ada laporan', 'Ubah periode atau filter, atau buat laporan baru setelah kapal tiba.', Sesi.boleh('entry') ? '<button class="btn primer" data-aksi="baru">' + ikon('plus') + 'Buat laporan</button>' : '');
       else {
-        html += '<div class="tblwrap"><table class="tbl"><thead><tr><th>Berangkat</th><th>Kapal</th><th>Rute</th><th>Tiba</th><th class="num">Pnp</th><th class="num">Kend</th><th class="num">Jarak NM</th><th class="num">Sailing</th><th class="num">FO CONS</th><th class="num">FO/Jam</th><th>FO</th><th>Status</th><th></th></tr></thead><tbody>' +
+        html += '<div class="tblwrap beku"><table class="tbl"><thead><tr><th>Berangkat</th><th>Kapal</th><th>Rute</th><th>Tiba</th><th class="num">Pnp</th><th class="num">Kend</th><th class="num">Jarak NM</th><th class="num">Sailing</th><th class="num">FO CONS</th><th class="num">FO/Jam</th><th>FO</th><th>Status</th><th></th></tr></thead><tbody>' +
           d.rows.map(function (r) {
-            return '<tr class="klik" data-buka="' + esc(r.id) + '"><td class="num">' + fmt.tgl(r.tglBerangkat) + '<div class="sub-sel">' + esc(r.unberth || r.sbe || '-') + '</div></td><td class="utama-sel">KMP. ' + esc(r.namaKapal) + '<div class="sub-sel">' + esc(namaRef('cabang', r.idCabang)) + '</div></td>' +
-              '<td>' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + '</td><td class="num">' + (r.tglTiba !== r.tglBerangkat ? fmt.tgl(r.tglTiba) + ' ' : '') + esc(r.berth || '-') + '</td>' +
+            return '<tr class="klik" data-buka="' + esc(r.id) + '"><td class="num" style="white-space:nowrap">' + fmt.tgl(r.tglBerangkat) + '<div class="sub-sel">' + esc(r.unberth || r.sbe || '-') + '</div></td><td class="utama-sel">KMP. ' + esc(r.namaKapal) + '<div class="sub-sel">' + esc(namaRef('cabang', r.idCabang)) + '</div></td>' +
+              '<td>' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + '</td><td class="num">' + (r.tglTiba !== r.tglBerangkat ? fmt.tgl(r.tglTiba) + ' ' : '') + esc(r.jamTiba || r.berth || '-') + '</td>' +
               '<td class="num">' + fmt.angka(r.pnp) + '</td><td class="num">' + fmt.angka(r.kend) + '</td><td class="num">' + fmt.angka(r.jarak, 1) + '</td><td class="num">' + fmt.durasi(r.sailing) + '</td>' +
               '<td class="num">' + fmt.angka(r.foCons, 0) + '</td><td class="num">' + fmt.angka(r.foJam, 1) + '</td><td>' + pilFO(r.statusFO) + '</td><td>' + pilStatus(r.status) + '</td>' +
-              '<td class="aksi">' + (r.status === 'DRAFT' && r.dibuatOleh === Sesi.uid ? '<a class="btn-aksi" href="#/entry?id=' + esc(r.id) + '" title="Lanjutkan draft">' + ikon('pencil', 'k') + '</a>' : '<span class="btn-aksi" title="Lihat">' + ikon('eye', 'k') + '</span>') + '</td></tr>';
+              '<td class="aksi">' + (r.status === 'DRAFT' && r.dibuatOleh === Sesi.uid ? '<button type="button" class="btn-aksi" data-edit="' + esc(r.id) + '" title="Lanjutkan draft" aria-label="Lanjutkan draft">' + ikon('pencil', 'k') + '</button>' : '<span class="btn-aksi" title="Lihat">' + ikon('eye', 'k') + '</span>') + '</td></tr>';
           }).join('') + '</tbody></table></div>' + paging(d.total, d.hal, d.per);
       }
       ctx.el.innerHTML = html + '</section>';
@@ -58,7 +59,9 @@ Router.daftar('laporan', {
       ctx.on('change', 'select[data-f]', function (e, t) { ubah(t.dataset.f, t.value); });
       ctx.on('input', 'input[data-f="q"]', debounce(function (e) { ubah('q', e.target.value.trim()); }, 400));
       ctx.on('click', '[data-hal]', function (e, t) { st.hal = Number(t.dataset.hal); Router.tampilkan({ redup: true }); });
-      ctx.on('click', '[data-buka]', function (e, t) { if (e.target.closest('a')) return; Router.ke('#/laporan/' + t.dataset.buka); });
+      ctx.on('click', '[data-edit]', function (e, t) { e.stopPropagation(); Entri.buka({ id: t.dataset.edit }); });
+      ctx.on('click', '[data-buka]', function (e, t) { if (e.target.closest('a,button')) return; Router.ke('#/laporan/' + t.dataset.buka); });
+      ctx.aksi('baru', function () { Entri.buka({}); });
       ['mouseover', 'touchstart'].forEach(function (ev) { ctx.on(ev, '[data-buka]', function (e, t) { Data.prefetch([['laporan.get', { id: t.dataset.buka }]], true); }); });
       ctx.aksi('reset', function () { Object.keys(st).forEach(function (k) { delete st[k]; }); Router.tampilkan({ redup: true }); });
       ctx.aksi('excel', function (b) { unduhLaporan(b, { periode: f.periode, idRegional: f.idRegional, idCabang: f.idCabang, idKapal: f.idKapal }, 'excel'); });
@@ -73,11 +76,12 @@ Router.daftar('laporan', {
       var grup = function (judul, isi) { return '<p class="subjudul">' + judul + '</p><dl class="dl">' + isi + '</dl>'; };
       var html = '<div class="kepala"><div><a href="#/laporan" class="btn hantu kecil" style="margin-left:-12px">' + ikon('chevL', 'k') + 'Kembali</a><h1>KMP. ' + esc(r.namaKapal) + ' · ' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + '</h1>' +
         '<p>' + fmt.tgl(r.tglBerangkat) + ' · ' + esc(namaRef('cabang', r.idCabang)) + ' · ' + esc(namaRef('regional', r.idRegional)) + ' · <span class="mono">' + esc(r.id) + '</span></p></div><div class="aksi">' + pilStatus(r.status) + ' ' + pilFO(r.statusFO) +
-        (iz.edit ? '<a class="btn primer" href="#/entry?id=' + esc(r.id) + '">' + ikon('pencil', 'k') + 'Lanjutkan draft</a>' : '') +
-        (iz.koreksi ? '<a class="btn garis" href="#/entry?id=' + esc(r.id) + '">' + ikon('pencil', 'k') + 'Koreksi</a>' : '') +
+        (iz.edit ? '<button class="btn primer" data-aksi="ubah">' + ikon('pencil', 'k') + 'Lanjutkan draft</button>' : '') +
+        (iz.koreksi ? '<button class="btn garis" data-aksi="ubah">' + ikon('pencil', 'k') + 'Koreksi</button>' : '') +
         (iz.hapus ? '<button class="btn hantu" data-aksi="hapus" style="color:var(--bahaya)">' + ikon('trash', 'k') + 'Hapus</button>' : '') +
         '<button class="btn netral" data-aksi="cetak">' + ikon('printer', 'k') + 'Cetak</button></div></div>';
       if (r.status === 'TERKIRIM' && !iz.koreksi) html += '<div class="peringatan info" style="margin-bottom:16px">' + ikon('lock') + '<span>Laporan sudah dikirim dan terkunci. Koreksi hanya dapat dilakukan Super Admin dan tercatat di Audit Log.</span></div>';
+      if (r.statusFO === 'ANOMALI') html += '<div class="peringatan anomali" style="margin-bottom:16px">' + ikon('alert') + '<span><b>ANOMALI</b> — ' + esc(r.remarks ? 'Remarks: ' + r.remarks : 'Nilai ROB/pemakaian FO tidak wajar terhadap standar kapal.') + '</span></div>';
       if (r.peringatan) html += '<div class="peringatan waspada" style="margin-bottom:16px">' + ikon('alert') + '<div><b>Peringatan</b><ul>' + String(r.peringatan).split(' | ').map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>';
       html += '<div class="g-entri"><section class="kartu"><div class="ki" style="display:grid;gap:14px">' +
         grup('Perjalanan', dd('tglBerangkat', fmt.tgl(r.tglBerangkat)) + dd('tglTiba', fmt.tgl(r.tglTiba)) + dd('pelBerangkat') + dd('pelTiba') + dd('sbe') + dd('unberth') + dd('jamTiba') + dd('berth') + dd('fwe') + dd('course')) +
@@ -91,6 +95,7 @@ Router.daftar('laporan', {
         (d.prev ? '<p style="margin:8px 0 0;font-size:12px;color:var(--teks-2)">Laporan sebelumnya: <a href="#/laporan/' + esc(d.prev.id) + '">' + fmt.tgl(d.prev.tglBerangkat) + '</a> · ROB FO ' + fmt.angka(d.prev.robFO) + '</p>' : '<p style="margin:8px 0 0;font-size:12px;color:var(--teks-2)">Tidak ada laporan sebelumnya (konsumsi tidak dihitung).</p>') +
         '</div></aside></div>';
       ctx.el.innerHTML = html;
+      ctx.aksi('ubah', function () { Entri.buka({ id: r.id }); });
       ctx.aksi('hapus', function () {
         konfirmasi({ judul: r.status === 'DRAFT' ? 'Hapus draft?' : 'Hapus laporan terkirim?', pesan: r.status === 'DRAFT' ? 'Draft akan dihapus permanen.' : 'Laporan dihapus dan perhitungan BBM laporan berikutnya diperbarui. Tindakan tercatat di Audit Log.', ok: 'Hapus', bahaya: true, alasan: r.status === 'TERKIRIM' })
           .then(function (k) { if (!k) return; T('laporan.hapus', { id: r.id, alasan: k.alasan }).then(function (x) { toast('sukses', x.pesan); Router.ke('#/laporan'); }, galat); });
@@ -102,6 +107,35 @@ Router.daftar('laporan', {
     });
   }
 });
+
+/* Kartu "Total selisih pemakaian FO/jam dengan standar pemakaian/jam" — liter total + rata-rata L/jam (terbobot jam mesin) */
+function kartuSelisih(sl) {
+  var judul = '<div class="judul"><span class="ubin">' + ikon('scale') + '</span>Total Selisih FO/Jam vs Standar</div>';
+  if (!sl || !sl.trip) return '<section class="kartu kartu-selisih">' + judul + '<div class="besar">–</div><div class="ket">Belum ada perjalanan terkirim dengan data pemakaian FO dan standar kapal pada filter ini. Perjalanan berstatus ANOMALI tidak dihitung.</div></section>';
+  var kelas = sl.liter > 0 ? 'lebih' : sl.liter < 0 ? 'hemat' : '', tanda = sl.liter > 0 ? '+' : '';
+  return '<section class="kartu kartu-selisih ' + kelas + '">' + judul +
+    '<div class="besar">' + tanda + fmt.angka(sl.liter, 0) + ' <small>liter</small></div>' +
+    '<div class="dua"><span><b class="' + (sl.perJam > 0 ? 'teks-bahaya' : sl.perJam < 0 ? 'teks-sukses' : '') + '">' + (sl.perJam > 0 ? '+' : '') + fmt.angka(sl.perJam, 1) + ' L/jam</b> rata-rata</span><span><b class="teks-bahaya">' + fmt.angka(sl.lebih) + '</b> di atas standar</span><span><b class="teks-sukses">' + fmt.angka(sl.hemat) + '</b> di bawah standar</span></div>' +
+    '<div class="ket">' + (sl.liter > 0 ? 'Pemakaian FO melebihi standar kapal' : sl.liter < 0 ? 'Pemakaian FO di bawah standar kapal' : 'Pemakaian FO sama dengan standar') + ' dari ' + fmt.angka(sl.trip) + ' perjalanan terkirim (FO CONS − standar × jam mesin). ANOMALI tidak dihitung.</div></section>';
+}
+/* Kartu "Last ROB" — sisa BBM/air/pelumas pada laporan terkirim terakhir tiap kapal */
+function kartuLastRob(daftar, periode) {
+  daftar = daftar || [];
+  var kepala = '<div class="kk tanpa-garis"><h2>' + ikon('fuel') + 'Last ROB</h2><span class="sub-sel">' + (daftar.length > 1 ? fmt.angka(daftar.length) + ' kapal' : 'laporan terakhir') + ' · ' + fmt.periode(periode) + '</span></div>';
+  if (!daftar.length) return '<section class="kartu">' + kepala + '<div class="ki"><div class="kosong" style="padding:12px 0"><span>Belum ada laporan terkirim pada periode ini.</span></div></div></section>';
+  if (daftar.length === 1) {
+    var x = daftar[0];
+    return '<section class="kartu">' + kepala + '<div class="ki" style="padding-bottom:6px"><b>KMP. ' + esc(x.namaKapal) + '</b><div class="sub-sel">Tiba di ' + esc(x.pelTiba || '-') + ' · ' + fmt.tgl(x.tglTiba) + ' ' + esc(x.jamTiba || '') + '</div></div>' +
+      '<div class="rob-satu"><div class="sel"><small>ROB FO</small><b>' + fmt.angka(x.robFO) + ' <small>L</small></b></div><div class="sel"><small>ROB FW</small><b>' + fmt.angka(x.robFW) + ' <small>L</small></b></div><div class="sel"><small>ROB LO</small><b>' + fmt.angka(x.robLO) + ' <small>L</small></b></div></div></section>';
+  }
+  return '<section class="kartu">' + kepala + '<div class="rob-daftar" tabindex="0" aria-label="Daftar Last ROB per kapal"><table><thead><tr><th>Kapal</th><th>ROB FO</th><th>ROB FW</th><th>ROB LO</th></tr></thead><tbody>' +
+    daftar.map(function (x) { return '<tr><td>KMP. ' + esc(x.namaKapal) + '<small>' + esc(x.pelTiba || '-') + ' · ' + fmt.tgl(x.tglTiba) + ' ' + esc(x.jamTiba || '') + '</small></td><td>' + fmt.angka(x.robFO) + '</td><td>' + fmt.angka(x.robFW) + '</td><td>' + fmt.angka(x.robLO) + '</td></tr>'; }).join('') + '</tbody></table></div></section>';
+}
+/* Dipanggil kotak cari di topbar: terapkan kata kunci ke filter Laporan lalu buka halamannya */
+Halaman.laporan.cari = function (q) {
+  var st = HST.laporan = HST.laporan || {}; st.q = q || ''; st.hal = 1;
+  if (Router.kini && Router.kini.id === 'laporan' && !Router.kini.sub.length) Router.tampilkan({ redup: true }); else Router.ke('#/laporan');
+};
 
 /* Unduh laporan lengkap (Excel atau PDF) sesuai filter */
 function unduhLaporan(btn, f, jenis) {
