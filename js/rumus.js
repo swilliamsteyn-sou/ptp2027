@@ -1,6 +1,6 @@
 /* Disalin otomatis dari backend/Rumus.gs oleh alat/bangun.js — jangan diedit di sini. */
 /**
- * Rumus.gs — Rumus turunan laporan Port to Port (revisi v1.1.0). Murni (tanpa API Google) dan identik
+ * Rumus.gs — Rumus turunan laporan Port to Port (revisi v1.2.0). Murni (tanpa API Google) dan identik
  * dengan frontend js/rumus.js, sehingga ringkasan otomatis di form sama dengan yang disimpan server.
  *
  *   Sailing  = ARR TIME − UNBERTH            (jam lepas sampai jam tiba)
@@ -9,8 +9,9 @@
  *   Jarak NM = SPEED × Sailing (jam)
  *   FO CONS  = (ROB FO sebelumnya − ROB FO sekarang) + FO REC − FO TRANS   (sama untuk FW & LO)
  *   FO/Jam   = FO CONS ÷ Engine (jam) · FO/NM = FO CONS ÷ Jarak
- *   Status FO: ANOMALI bila ROB FO ≤ 0, FO CONS ≤ 0, atau FO/jam < batas% dari standar (bawaan 50%);
- *              BOROS bila FO/jam > standar × (1 + toleransi%); selain itu NORMAL.
+ *   Status FO: ANOMALI bila ROB FO ≤ 0, FO CONS ≤ 0, FO/jam ≤ 0 (minus), Engine ≤ 0, atau FO/jam < batas% dari standar (bawaan 50%);
+ *              BOROS bila FO/jam > standar × (1 + toleransi%); selain itu NORMAL (perlu standar FO/jam kapal).
+ *   v1.2.0: FO/jam minus selalu ANOMALI walau standar kapal belum diisi.
  */
 var Rumus = (function () {
   function kosong(v) { return v === '' || v === null || v === undefined; }
@@ -67,6 +68,8 @@ var Rumus = (function () {
     var robFO = num(r.robFO), alasanAnomali = '', status = '';
     if (robFO !== null && robFO <= 0) alasanAnomali = 'ROB FO bernilai ' + robFO + ' (tidak masuk akal).';
     else if (fo !== null && fo <= 0) alasanAnomali = 'Pemakaian FO (FO CONS) ' + bulat(fo, 2) + ' L bernilai nol/negatif.';
+    else if (fo !== null && engine !== null && engine <= 0) alasanAnomali = 'Durasi mesin (Engine) ' + bulat(engine, 2) + ' jam nol/negatif sehingga FO per jam tidak wajar. Periksa SBE/UNBERTH dan BERTH/FWE.';
+    else if (foJam !== null && foJam <= 0) alasanAnomali = 'FO per jam ' + bulat(foJam, 2) + ' L bernilai nol/negatif.';
     else if (std && foJam !== null && foJam < std * bt / 100) alasanAnomali = 'FO/jam ' + bulat(foJam, 1) + ' L kurang dari ' + bt + '% standar kapal (' + std + ' L/jam).';
     if (alasanAnomali) status = 'ANOMALI';
     else if (std && foJam !== null) status = foJam > std * (1 + tol / 100) ? 'BOROS' : 'NORMAL';

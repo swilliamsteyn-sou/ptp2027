@@ -178,6 +178,8 @@ var Entri = {
   /* ---------- pertanyaan (builder) ---------- */
   q: function (nama, label, isi, o) { o = o || {}; return '<div class="q" data-q="' + nama + '"><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib" aria-hidden="true">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '<small class="galat" role="alert" hidden></small></div>'; },
   fld: function (nama, label, isi, o) { o = o || {}; return '<div class="fld" data-q="' + nama + '"><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib" aria-hidden="true">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '<small class="galat" role="alert" hidden></small></div>'; },
+  /* kelompok pertanyaan: satu kartu berisi beberapa isian (kolom 1/2/3) agar tampil rapi dan tidak berlapis-lapis */
+  kelompok: function (judul, sub, isi, kolom) { return '<div class="q-grup"><header><span>' + judul + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</header><div class="isi k' + (kolom || 1) + '">' + isi + '</div></div>'; },
   nilai: function (nama) { var x = this.E.v[nama]; return x === undefined || x === null ? '' : x; },
   inp: function (nama, tipe, o) {
     o = o || {};
@@ -195,25 +197,34 @@ var Entri = {
       var bantuKapal = kap && kap.rute && kap.rute.length >= 2 ? 'Rute KMP. ' + esc(kap.nama) + ': <b>' + kap.rute.map(esc).join(' · ') + '</b> (diatur di Master Kapal).' : 'Rute kapal belum diatur di Master Kapal, jadi semua pelabuhan ditampilkan.';
       return (E.pulih ? '<div class="peringatan info">' + ikon('info') + '<span>Isian yang belum terkirim dipulihkan otomatis. <a href="#" data-w="kosong">Mulai dari kosong</a></span></div>' : '') +
         (E.mode === 'koreksi' ? '<div class="peringatan waspada">' + ikon('alert') + '<span>Anda mengoreksi laporan yang sudah dikirim. Perubahan dan alasannya tercatat di Audit Log, dan perhitungan BBM laporan berikutnya ikut diperbarui.</span></div>' : '') +
-        this.q('idKapal', 'Kapal', kapalIsi, { wajib: true, bantu: bantuKapal }) +
-        this.q('pelBerangkat', 'Pelabuhan tolak (asal)', '<select class="inp" id="e_pelBerangkat" name="pelBerangkat">' + this.optPel(o.daftar, E.v.pelBerangkat, 'Pilih pelabuhan tolak') + '</select>', { wajib: true, bantu: E.prev.prev && E.prev.prev.pelTiba ? 'Laporan sebelumnya tiba di ' + esc(E.prev.prev.pelTiba) + '.' : '' }) +
-        this.q('pelTiba', 'Pelabuhan tujuan', '<select class="inp" id="e_pelTiba" name="pelTiba">' + this.optPel(this.tujuanOpsi(), E.v.pelTiba, 'Pilih pelabuhan tujuan') + '</select>', { wajib: true, bantu: this.bantuTujuan() }) +
-        this.q('tglBerangkat', 'Tanggal berangkat (DEPT DATE)', this.inp('tglBerangkat', 'date'), { wajib: true });
+        this.kelompok('Rute &amp; Tanggal', 'sesuai kondisi aktual',
+          this.fld('idKapal', 'Kapal', kapalIsi, { wajib: true, bantu: bantuKapal }) +
+          this.fld('pelBerangkat', 'Pelabuhan tolak (asal)', '<select class="inp" id="e_pelBerangkat" name="pelBerangkat">' + this.optPel(o.daftar, E.v.pelBerangkat, 'Pilih pelabuhan tolak') + '</select>', { wajib: true, bantu: E.prev.prev && E.prev.prev.pelTiba ? 'Laporan sebelumnya tiba di ' + esc(E.prev.prev.pelTiba) + '.' : '' }) +
+          this.fld('pelTiba', 'Pelabuhan tujuan', '<select class="inp" id="e_pelTiba" name="pelTiba">' + this.optPel(this.tujuanOpsi(), E.v.pelTiba, 'Pilih pelabuhan tujuan') + '</select>', { wajib: true, bantu: this.bantuTujuan() }) +
+          this.fld('tglBerangkat', 'Tanggal berangkat (DEPT DATE)', this.inp('tglBerangkat', 'date'), { wajib: true }), 1);
     },
     function () {                                                       // 1 · Waktu
+      var E = this.E;
       return '<div class="peringatan info">' + ikon('info') + '<span>Isi dengan <b>jam aktual</b> setelah kapal tiba — bukan estimasi.</span></div><div id="galatDuplikat"></div>' +
-        '<div class="q-baris rapat">' + this.q('sbe', 'SBE', this.inp('sbe', 'time'), { bantu: 'Stand by engine (jika dicatat).' }) + this.q('unberth', 'Unberth', this.inp('unberth', 'time'), { wajib: true, bantu: 'Jam lepas sandar di pelabuhan tolak.' }) + '</div>' +
-        '<div class="q-baris rapat">' + this.q('tglTiba', 'Tanggal tiba (ARR DATE)', this.inp('tglTiba', 'date'), { wajib: true }) + this.q('jamTiba', 'Jam tiba (ARR TIME)', this.inp('jamTiba', 'time'), { wajib: true, bantu: 'Jam kapal tiba di pelabuhan tujuan.' }) + '</div>' +
-        '<div class="q-baris rapat">' + this.q('berth', 'Berth', this.inp('berth', 'time'), { wajib: true, bantu: 'Jam sandar.' }) + this.q('fwe', 'FWE', this.inp('fwe', 'time'), { bantu: 'Finished with engine (jika dicatat).' }) + '</div>' +
+        this.kelompok('Keberangkatan', esc(E.v.pelBerangkat || 'Pelabuhan tolak'),
+          this.fld('sbe', 'SBE', this.inp('sbe', 'time'), { bantu: 'Stand by engine (jika dicatat).' }) +
+          this.fld('unberth', 'Unberth', this.inp('unberth', 'time'), { wajib: true, bantu: 'Jam lepas sandar.' }), 2) +
+        this.kelompok('Kedatangan', esc(E.v.pelTiba || 'Pelabuhan tujuan'),
+          this.fld('tglTiba', 'Tanggal tiba', this.inp('tglTiba', 'date'), { wajib: true, bantu: 'ARR DATE' }) +
+          this.fld('jamTiba', 'Jam tiba', this.inp('jamTiba', 'time'), { wajib: true, bantu: 'ARR TIME' }) +
+          this.fld('berth', 'Berth', this.inp('berth', 'time'), { wajib: true, bantu: 'Jam sandar.' }) +
+          this.fld('fwe', 'FWE', this.inp('fwe', 'time'), { bantu: 'Finished with engine (jika dicatat).' }), 2) +
         '<div class="peringatan info" id="hintWaktu" style="display:none"></div>';
     },
     function () {                                                       // 2 · Navigasi
-      return '<div class="q-baris rapat">' + this.q('course', 'Course (°)', this.inp('course', 'text', { ph: '178' })) + this.q('speed', 'Speed (knot)', this.inp('speed', 'angka', { ph: '6.5' }), { wajib: true }) + '</div>' +
-        this.q('wind', 'Wind', this.inp('wind', 'text', { ph: 'E-10' }), { bantu: 'Arah dan kekuatan angin.' }) +
-        '<div class="q-baris">' + this.q('laut', 'Sea (kondisi laut)', this.selMaster('laut', 'laut', 'Pilih kondisi laut')) + this.q('cuaca', 'Weather (cuaca)', this.selMaster('cuaca', 'cuaca', 'Pilih cuaca')) + '</div>';
+      return this.kelompok('Arah &amp; Kecepatan', '', this.fld('course', 'Course (°)', this.inp('course', 'text', { ph: '178' })) + this.fld('speed', 'Speed (knot)', this.inp('speed', 'angka', { ph: '6.5' }), { wajib: true }), 2) +
+        this.kelompok('Kondisi Perairan', 'angin, laut, dan cuaca',
+          this.fld('wind', 'Wind', this.inp('wind', 'text', { ph: 'E-10' }), { bantu: 'Arah dan kekuatan angin.' }) +
+          this.fld('laut', 'Sea (kondisi laut)', this.selMaster('laut', 'laut', 'Pilih kondisi laut')) + this.fld('cuaca', 'Weather (cuaca)', this.selMaster('cuaca', 'cuaca', 'Pilih cuaca')), 3);
     },
     function () {                                                       // 3 · Muatan
-      return this.q('pnp', 'Jumlah penumpang', this.stepper('pnp'), { wajib: true, bantu: 'Isi 0 bila tidak ada.' }) + this.q('kend', 'Jumlah kendaraan', this.stepper('kend'), { wajib: true, bantu: 'Isi 0 bila tidak ada.' });
+      return this.kelompok('Muatan', 'isi 0 bila tidak ada',
+        this.fld('pnp', 'Jumlah penumpang', this.stepper('pnp'), { wajib: true }) + this.fld('kend', 'Jumlah kendaraan', this.stepper('kend'), { wajib: true }), 1);
     },
     function () {                                                       // 4 · BBM
       var self = this, p = this.E.prev.prev;
@@ -344,7 +355,7 @@ var Entri = {
       E.sibuk = true;
       return sibuk(btn, T(aksi, payload, { sesudah: kirim && E.mode !== 'koreksi' ? [['laporan.prev', berikut]] : null })).then(function (res) {
         E.sibuk = false; E.segar = true; E.kotor = false; try { sessionStorage.removeItem('ptp_entri_' + Sesi.uid); } catch (e) { }
-        if (E.mode === 'koreksi') { toast('sukses', res.pesan); var id = E.id; self.tutup(); return Router.ke('#/laporan/' + id); }
+        if (E.mode === 'koreksi') { toast('sukses', res.pesan); var id = E.id; self.tutup(); return Sesi.boleh('laporan') ? Router.ke('#/laporan/' + id) : Router.tampilkan({ redup: true }); }
         if (!kirim) { toast('sukses', res.pesan || 'Draft tersimpan.'); return self.tutup(); }
         self.berhasil(res, d);
       }, function (er) {
@@ -368,11 +379,11 @@ var Entri = {
       '<dl class="dl"><div><dt>Kapal</dt><dd>KMP. ' + esc(L.namaKapal) + '</dd></div><div><dt>Rute</dt><dd>' + esc(L.pelBerangkat) + ' → ' + esc(L.pelTiba) + '</dd></div>' +
       '<div><dt>Jarak</dt><dd>' + fmt.angka(L.jarak, 1) + ' NM</dd></div><div><dt>Sailing · Standby</dt><dd>' + fmt.durasi(L.sailing) + ' · ' + fmt.durasi(L.standby) + ' jam</dd></div><div><dt>FO CONS</dt><dd>' + fmt.angka(L.foCons, 0) + ' L</dd></div><div><dt>FO / Jam</dt><dd>' + fmt.angka(L.foJam, 1) + ' L</dd></div><div><dt>Status FO</dt><dd>' + pilFO(L.statusFO) + '</dd></div></dl>' +
       (res.peringatan && res.peringatan.length ? '<div class="peringatan waspada">' + ikon('alert') + '<div><ul style="margin:0;padding-left:18px">' + res.peringatan.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>' : '');
-    $('#wKaki', E.el).innerHTML = '<button class="btn netral" type="button" data-selesai="lihat">' + ikon('eye', 'k') + '<span>Lihat laporan</span></button><div class="kanan"><button class="btn hantu" type="button" data-selesai="tutup"><span>Selesai</span></button><button class="btn primer" type="button" data-selesai="lanjut">' + ikon('plus', 'k') + '<span>Perjalanan berikutnya</span></button></div>';
+    $('#wKaki', E.el).innerHTML = (Sesi.boleh('laporan') ? '<button class="btn netral" type="button" data-selesai="lihat">' + ikon('eye', 'k') + '<span>Lihat laporan</span></button>' : '<span></span>') + '<div class="kanan"><button class="btn hantu" type="button" data-selesai="tutup"><span>Selesai</span></button><button class="btn primer" type="button" data-selesai="lanjut">' + ikon('plus', 'k') + '<span>Perjalanan berikutnya</span></button></div>';
     E.el.addEventListener('click', function (e) {
       var t = e.target.closest('[data-selesai]'); if (!t) return;
       var jenis = t.dataset.selesai; self.tutup();
-      if (jenis === 'lihat') Router.ke('#/laporan/' + res.id);
+      if (jenis === 'lihat' && Sesi.boleh('laporan')) Router.ke('#/laporan/' + res.id);
       else if (jenis === 'lanjut') self.buka({ lanjut: { idKapal: d.idKapal, tglBerangkat: d.tglTiba, tglTiba: d.tglTiba, pelBerangkat: d.pelTiba, pelTiba: d.pelBerangkat, laut: d.laut, cuaca: d.cuaca, wind: d.wind } });
     });
     E.el.querySelector('[data-w=tutup]').setAttribute('data-selesai', 'tutup');

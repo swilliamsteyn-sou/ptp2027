@@ -2,11 +2,12 @@
 var PERAN_OPSI = [{ id: 'SUPER_ADMIN', nama: 'Super Admin' }, { id: 'ADMIN_REGIONAL', nama: 'Admin Regional' }, { id: 'ADMIN_CABANG', nama: 'Admin Cabang' }, { id: 'KAPAL', nama: 'Kapal' }];
 Router.daftar('pengguna', {
   judul: 'User & Hak Akses', kerangka: 'tabel',
-  muat: function () { return [['user.list', {}]]; },
+  muat: function () { return [['user.list', {}], ['akses.get', {}]]; },
   render: function (ctx) {
     var st = ctx.st, self = this;
-    return Q('user.list', {}).then(function (rows) {
+    return Promise.all([Q('user.list', {}), Q('akses.get', {})]).then(function (h) {
       if (ctx.basi()) return;
+      var rows = h[0], akses = h[1];
       var menunggu = rows.filter(function (u) { return u.status === 'MENUNGGU'; }).sort(function (a, b) { return String(a.dibuat).localeCompare(String(b.dibuat)); });
       var q = (st.q || '').toLowerCase(), daftar = rows.filter(function (u) { return u.status !== 'MENUNGGU' && (!st.peran || u.peran === st.peran) && (!st.status || (st.status === 'DITOLAK' ? u.status === 'DITOLAK' : u.status !== 'DITOLAK')) && (!q || (u.nama + ' ' + u.email).toLowerCase().indexOf(q) > -1); });
       var cakupan = function (u) { return u.peran === 'SUPER_ADMIN' ? 'Global' : u.peran === 'ADMIN_REGIONAL' ? namaRef('regional', u.idRegional) : u.peran === 'ADMIN_CABANG' ? 'Cabang ' + namaRef('cabang', u.idCabang) : 'KMP. ' + namaRef('kapal', u.idKapal); };
@@ -27,7 +28,7 @@ Router.daftar('pengguna', {
               '<td>' + (u.status === 'DITOLAK' ? '<span class="pil bahaya">Ditolak</span>' : '<label class="saklar" title="' + (u.aktif ? 'Nonaktifkan' : 'Aktifkan') + '"><input type="checkbox" data-status="' + esc(u.id) + '"' + (u.aktif ? ' checked' : '') + '><span class="sub-sel">' + (u.aktif ? 'Aktif' : 'Nonaktif') + '</span></label>') + '</td>' +
               '<td class="aksi"><button class="btn-aksi" data-ubah="' + esc(u.id) + '" title="Ubah">' + ikon('pencil', 'k') + '</button><button class="btn-aksi" data-reset="' + esc(u.id) + '" title="Reset kata sandi">' + ikon('key', 'k') + '</button></td></tr>';
           }).join('') + '</tbody></table></div><div class="paging"><span>' + daftar.length + ' dari ' + rows.length + ' pengguna</span></div>'
-          : kosong('Belum ada pengguna', 'Tambahkan admin cabang, admin regional, atau petugas kapal.', '<button class="btn primer" data-aksi="tambah">' + ikon('plus') + 'Tambah pengguna</button>')) + '</section>' + self.matriks() + '</div>';
+          : kosong('Belum ada pengguna', 'Tambahkan admin cabang, admin regional, atau petugas kapal.', '<button class="btn primer" data-aksi="tambah">' + ikon('plus') + 'Tambah pengguna</button>')) + '</section>' + self.matriks(akses) + '</div>';
       ctx.el.innerHTML = html;
       ctx.on('change', 'select[data-f]', function (e, t) { st[t.dataset.f] = t.value; Router.tampilkan({ diam: true }); });
       ctx.on('input', 'input[data-f="q"]', debounce(function (e) { st.q = e.target.value; Router.tampilkan({ diam: true }).then(function () { var i = $('input[data-f="q"]'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }); }, 250));
@@ -50,17 +51,49 @@ Router.daftar('pengguna', {
       };
       ctx.on('click', '[data-setuju]', function (e, t) { putuskan(t.dataset.setuju, true); });
       ctx.on('click', '[data-tolak]', function (e, t) { putuskan(t.dataset.tolak, false); });
+      self.aturAkses(ctx, akses);
       ctx.on('change', '[data-status]', function (e, t) {
         T('user.status', { id: t.dataset.status, aktif: t.checked }).then(function (x) { toast('sukses', x.pesan); Router.muatUlang(); }, function (er) { t.checked = !t.checked; galat(er); });
       });
     });
   },
-  matriks: function () {
-    var baris = [['Dashboard & monitoring', 'Global', 'Regionalnya', 'Cabangnya', 'Kapalnya'], ['Input laporan', '✓', '✓', '✓', 'Kapalnya'], ['Ubah/hapus laporan terkirim', '✓ (tercatat)', '—', '—', '—'],
-      ['Master Kapal', '✓', 'Regionalnya', 'Cabangnya', '—'], ['Master lain & pengguna', '✓', '—', '—', '—'], ['Setujui akun Sign Up', '✓', '—', '—', '—'], ['Audit log & pengaturan', '✓', '—', '—', '—']];
-    return '<section class="kartu"><div class="kk"><h2>' + ikon('shield') + 'Matriks Hak Akses</h2></div><div class="tblwrap"><table class="tbl ringkas matriks"><thead><tr><th>Fitur</th><th>Super</th><th>Regional</th><th>Cabang</th><th>Kapal</th></tr></thead><tbody>' +
-      baris.map(function (b) { return '<tr>' + b.map(function (x, i) { return '<td' + (i ? ' style="font-size:12px"' : '') + '>' + (x === '✓' ? '<span style="color:var(--sukses)">' + ikon('check', 'k') + '</span>' : x === '—' ? '<span style="color:var(--redup)">—</span>' : esc(x)) + '</td>'; }).join('') + '</tr>'; }).join('') +
-      '</tbody></table></div><p style="margin:0;padding:12px 16px;font-size:12px;color:var(--teks-2)">Hak akses diperiksa di server pada setiap permintaan. Laporan terkirim terkunci bagi pengguna Kapal.</p></section>';
+  matriks: function (akses) {
+    var peran = akses.peran, menu = akses.menu, hak = akses.matriks;
+    var deskripsi = { dashboard: 'Ringkasan, grafik, dan laporan terbaru', entry: 'Mengisi laporan Port to Port', laporan: 'Daftar, detail, dan unduh laporan', monitoring: 'Kepatuhan kapal dan rekap pelaporan' };
+    var kepala = '<tr><th>Menu</th><th class="tengah">Super Admin</th>' + peran.map(function (p) { return '<th class="tengah">' + esc(p.label) + '</th>'; }).join('') + '</tr>';
+    var baris = menu.map(function (m) {
+      return '<tr><td class="utama-sel">' + esc(m.label) + '<div class="sub-sel">' + esc(deskripsi[m.id] || '') + '</div></td>' +
+        '<td class="tengah"><span class="pil sukses" title="Super Admin selalu memiliki semua menu">' + ikon('check', 'k') + '</span></td>' +
+        peran.map(function (p) { return '<td class="tengah"><label class="saklar" title="' + esc(m.label + ' untuk ' + p.label) + '"><input type="checkbox" data-hak="' + p.id + '|' + m.id + '"' + (hak[p.id] && hak[p.id][m.id] ? ' checked' : '') + ' aria-label="' + esc(m.label + ' untuk ' + p.label) + '"></label></td>'; }).join('') + '</tr>';
+    }).join('');
+    return '<section class="kartu" id="kartuAkses"><div class="kk"><h2>' + ikon('shield') + 'Hak Akses Menu</h2><span class="pil info">Diatur Super Admin</span></div>' +
+      '<div class="tblwrap"><table class="tbl ringkas matriks hak-menu"><thead>' + kepala + '</thead><tbody>' + baris + '</tbody></table></div>' +
+      '<div class="aksi-akses"><p class="sub-sel" style="margin:0;flex:1 1 220px">Menu yang dimatikan tidak tampil dan ditolak server untuk peran itu. Setiap peran harus punya minimal satu menu. Pengguna yang sedang masuk melihat perubahan setelah memuat ulang halaman.</p>' +
+      '<div class="row-aksi"><button class="btn netral kecil" data-akses="batal" disabled>Batalkan</button><button class="btn primer kecil" data-akses="simpan" disabled>' + ikon('check', 'k') + 'Simpan hak akses</button></div></div>' +
+      '<p style="margin:0;padding:12px 16px;border-top:1px solid var(--garis);font-size:12px;color:var(--teks-2)">Cakupan data tetap mengikuti peran: Admin Regional hanya regionalnya, Admin Cabang hanya cabangnya, Kapal hanya kapalnya. Laporan terkirim terkunci bagi pengguna Kapal. Master Data, pengguna, audit log, dan pengaturan khusus Super Admin (Master Kapal juga untuk Admin Regional/Cabang).</p></section>';
+  },
+  aturAkses: function (ctx, akses) {
+    var kartu = $('#kartuAkses', ctx.el); if (!kartu) return;
+    var bSimpan = $('[data-akses=simpan]', kartu), bBatal = $('[data-akses=batal]', kartu);
+    var baca = function () { var m = {}; akses.peran.forEach(function (p) { m[p.id] = {}; }); $$('[data-hak]', kartu).forEach(function (c) { var k = c.dataset.hak.split('|'); m[k[0]][k[1]] = c.checked; }); return m; };
+    var berubah = function () { var m = baca(); return akses.peran.some(function (p) { return akses.menu.some(function (x) { return !!(akses.matriks[p.id] && akses.matriks[p.id][x.id]) !== m[p.id][x.id]; }); }); };
+    var segarkan = function () { var b = berubah(); bSimpan.disabled = !b; bBatal.disabled = !b; };
+    ctx.on('change', '[data-hak]', function (e, t) {
+      var p = t.dataset.hak.split('|')[0];
+      if (!$$('[data-hak^="' + p + '|"]', kartu).some(function (c) { return c.checked; })) { t.checked = true; toast('waspada', 'Setiap peran harus punya minimal satu menu aktif.'); }
+      segarkan();
+    });
+    ctx.on('click', '[data-akses=batal]', function () { $$('[data-hak]', kartu).forEach(function (c) { var k = c.dataset.hak.split('|'); c.checked = !!(akses.matriks[k[0]] && akses.matriks[k[0]][k[1]]); }); segarkan(); });
+    ctx.on('click', '[data-akses=simpan]', function () {
+      var m = baca();
+      var mati = []; akses.peran.forEach(function (p) { akses.menu.forEach(function (x) { if (akses.matriks[p.id][x.id] && !m[p.id][x.id]) mati.push(p.label + ': ' + x.label); }); });
+      var jalan = function () {
+        bSimpan.disabled = true;
+        return T('akses.simpan', { matriks: m }).then(function (x) { toast('sukses', x.pesan); Router.muatUlang(); }, function (er) { segarkan(); galat(er); });
+      };
+      if (!mati.length) return jalan();
+      konfirmasi({ judul: 'Matikan menu untuk peran ini?', pesan: 'Menu berikut tidak akan tampil dan ditolak server:<br><b>' + mati.map(esc).join('<br>') + '</b>', ok: 'Ya, simpan', bahaya: true }).then(function (k) { if (k) jalan(); });
+    });
   },
   form: function (u) {
     u = u || { peran: 'KAPAL' }; var self = this;

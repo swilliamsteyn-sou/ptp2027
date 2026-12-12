@@ -1,4 +1,4 @@
-/* Halaman Dashboard — KPI, tren operasional, laporan terbaru, status laporan, per regional/cabang/kapal, ringkasan BBM, fitur. */
+/* Halaman Dashboard — KPI, tren operasional, laporan terbaru, status laporan, per regional/cabang/kapal, ringkasan BBM, informasi BBM & pelayaran. */
 Router.daftar('dashboard', {
   judul: 'Dashboard', kerangka: 'kartu',
   muat: function () { return [['dash.data', { periode: (HST.dashboard && HST.dashboard.periode) || periodeKini() }]]; },
@@ -32,7 +32,7 @@ Router.daftar('dashboard', {
         }).join('') + '</div>' : kosong('Belum ada laporan pada periode ini', 'Laporan yang dikirim saat kapal tiba akan tampil di sini.', Sesi.boleh('entry') ? '<button class="btn primer" type="button" data-aksi="entri">' + ikon('plus') + 'Buat laporan</button>' : '')) + '</section></div><div class="sela"></div>';
 
       /* baris 3: status laporan + per grup + ringkasan BBM */
-      var trip = Number(k.trip.nilai) || 0, boros = Number(d.boros) || 0, anomali = Number(d.anomali) || 0, normal = Math.max(0, trip - boros - anomali);
+      var trip = Number(d.trip) || 0, boros = Number(d.boros) || 0, anomali = Number(d.anomali) || 0, normal = Math.max(0, trip - boros - anomali);
       var pct = function (n) { return trip ? Math.round(n / trip * 100) : 0; };
       html += '<div class="grid g-dash3">' +
         '<section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('checkc') + 'Status Laporan Kapal</h2><span class="sub-sel">' + fmt.periode(d.periode) + '</span></div><div class="ki"><div id="gDonat"></div>' +
@@ -46,10 +46,24 @@ Router.daftar('dashboard', {
           (Sesi.boleh('monitoring') ? '<a class="btn kecil" href="#/monitoring" style="background:var(--oranye);color:#fff;justify-self:start">Lihat monitoring ' + ikon('arrowR', 'k') + '</a>' : '')
           : '<div><div class="angka-besar">–</div><small>Belum ada perjalanan terkirim pada ' + fmt.periode(d.periode) + '. Ringkasan muncul setelah laporan dikirim.</small></div>') + '</section></div><div class="sela"></div>';
 
-      /* baris 4: fitur */
-      html += '<div class="g-fitur">' + [['anchor', 'Data aktual', 'Dilaporkan saat kapal tiba — tanpa data estimasi.'], ['lock', 'Terkunci setelah kirim', 'Laporan terkirim hanya bisa dikoreksi dengan alasan.'], ['gauge', 'Otomatis terhitung', 'Sailing, standby, jarak, dan FO per jam dihitung sistem.'], ['shield', 'Aman', 'Akses per peran, kata sandi terenkripsi, jejak audit.']].map(function (f) {
-        return '<div class="fitur"><span class="ubin">' + ikon(f[0], 'b') + '</span><div><b>' + f[1] + '</b><span>' + f[2] + '</span></div></div>';
-      }).join('') + '</div>';
+      /* baris 4: informasi BBM & pelayaran periode ini (menggantikan kartu fitur) */
+      var inf = d.info, per = fmt.periode(d.periode);
+      var bukanKosong = function (v) { return v !== '' && v !== null && v !== undefined; };
+      var kartuInfo = function (ik, label, nilai, satuan, ket, ekstra) {
+        return '<div class="info-kartu' + (ekstra || '') + '"><span class="ubin">' + ikon(ik, 'b') + '</span><div class="isi"><div class="lbl">' + label + '</div><div class="nilai">' + nilai + (satuan ? ' <small>' + satuan + '</small>' : '') + '</div>' + ket + '</div></div>';
+      };
+      var banding = inf.foJam.standar && bukanKosong(inf.foJam.nilai)
+        ? '<span class="ket">Standar ' + fmt.angka(inf.foJam.standar, 1) + ' L/jam · ' + (inf.foJam.nilai > inf.foJam.standar ? '<b class="teks-bahaya">di atas standar</b>' : '<b class="teks-sukses">sesuai standar</b>') + '</span>'
+        : '<span class="ket">FO/NM ' + (bukanKosong(inf.foNM) ? fmt.angka(inf.foNM, 2) + ' L' : '-') + (bukanKosong(inf.foJam.lalu) ? ' · bulan lalu ' + fmt.angka(inf.foJam.lalu, 1) : '') + '</span>';
+      var perlu = inf.perhatian.boros + inf.perhatian.anomali;
+      html += '<div class="g-info4">' +
+        kartuInfo('fuel', 'FO Terpakai · ' + per, bukanKosong(inf.fo.nilai) && inf.fo.nilai ? fmt.angka(inf.fo.nilai, 0) : '–', inf.fo.nilai ? 'liter' : '', fmt.delta(inf.fo.delta)) +
+        kartuInfo('gauge', 'Rata-rata FO / Jam', bukanKosong(inf.foJam.nilai) ? fmt.angka(inf.foJam.nilai, 1) : '–', bukanKosong(inf.foJam.nilai) ? 'L/jam' : '', banding) +
+        kartuInfo('route', 'Jarak Tempuh', inf.jarak.nilai ? fmt.angka(inf.jarak.nilai, 0) : '–', inf.jarak.nilai ? 'NM' : '', '<span class="ket">' + (inf.jarak.sailing || inf.jarak.engine ? fmt.angka(inf.jarak.sailing, 0) + ' jam layar · ' + fmt.angka(inf.jarak.engine, 0) + ' jam mesin' : 'Belum ada data pelayaran') + '</span>' + fmt.delta(inf.jarak.delta)) +
+        (perlu || inf.perhatian.trip
+          ? '<button type="button" class="info-kartu ' + (inf.perhatian.anomali ? 'perhatian-anomali' : inf.perhatian.boros ? 'perhatian-boros' : 'perhatian-aman') + '" data-aksi="perhatian"' + (Sesi.boleh('laporan') ? '' : ' disabled') + '><span class="ubin">' + ikon(perlu ? 'alert' : 'checkc', 'b') + '</span><div class="isi"><div class="lbl">Perlu Perhatian</div><div class="nilai">' + fmt.angka(perlu) + ' <small>trip</small></div><span class="ket">' + (perlu ? fmt.angka(inf.perhatian.anomali) + ' anomali · ' + fmt.angka(inf.perhatian.boros) + ' boros' + (Sesi.boleh('laporan') ? ' · lihat daftar' : '') : 'Semua ' + fmt.angka(inf.perhatian.trip) + ' trip normal') + '</span></div></button>'
+          : kartuInfo('checkc', 'Perlu Perhatian', '–', '', '<span class="ket">Belum ada trip terkirim pada ' + per + '</span>')) +
+        '</div>';
       ctx.el.innerHTML = html;
 
       ctx.nanti(function () {
@@ -61,7 +75,8 @@ Router.daftar('dashboard', {
       ctx.on('change', '[data-ubah="periode"]', function (e, t) { st.periode = t.value; Router.tampilkan({ redup: true }); });
       ctx.aksi('tabel-tren', function () { var t = $('#tTren', ctx.el); t.hidden = !t.hidden; if (!t.innerHTML) t.innerHTML = Grafik.tabelData(['Bulan', 'Penumpang', 'Kendaraan', 'Perjalanan'], d.tren.map(function (x) { return [x.bulan, x.pnp, x.kend, x.trip]; })); });
       ctx.aksi('entri', function () { Entri.buka({}); });
-      ctx.on('click', '[data-buka]', function (e, t) { Router.ke('#/laporan/' + t.dataset.buka); });
+      ctx.aksi('perhatian', function () { var a = d.info.perhatian; HST.laporan = Object.assign({}, HST.laporan || {}, { periode: d.periode, statusFO: a.anomali ? 'ANOMALI' : 'BOROS', status: 'TERKIRIM', hal: 1 }); Router.ke('#/laporan'); });
+      ctx.on('click', '[data-buka]', function (e, t) { if (Sesi.boleh('laporan')) Router.ke('#/laporan/' + t.dataset.buka); });
     });
   },
   grup: function (g) {

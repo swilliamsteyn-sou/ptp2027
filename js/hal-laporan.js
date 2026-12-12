@@ -45,12 +45,12 @@ Router.daftar('laporan', {
         '<button class="btn hantu" data-aksi="reset" title="Reset filter">' + ikon('refresh', 'k') + 'Reset</button></div>';
       if (!d.rows.length) html += kosong('Tidak ada laporan', 'Ubah periode atau filter, atau buat laporan baru setelah kapal tiba.', Sesi.boleh('entry') ? '<button class="btn primer" data-aksi="baru">' + ikon('plus') + 'Buat laporan</button>' : '');
       else {
-        html += '<div class="tblwrap beku"><table class="tbl"><thead><tr><th>Berangkat</th><th>Kapal</th><th>Rute</th><th>Tiba</th><th class="num">Pnp</th><th class="num">Kend</th><th class="num">Jarak NM</th><th class="num">Sailing</th><th class="num">FO CONS</th><th class="num">FO/Jam</th><th>FO</th><th>Status</th><th></th></tr></thead><tbody>' +
+        html += '<div class="tblwrap beku"><table class="tbl"><thead><tr><th>Berangkat</th><th>Kapal</th><th>Rute</th><th>Tiba</th><th class="num">Pnp</th><th class="num">Kend</th><th class="num">Jarak NM</th><th class="num">Sailing</th><th class="num">FO CONS</th><th class="num">FO/Jam</th><th>FO</th><th>Dikirim</th><th></th></tr></thead><tbody>' +
           d.rows.map(function (r) {
             return '<tr class="klik" data-buka="' + esc(r.id) + '"><td class="num" style="white-space:nowrap">' + fmt.tgl(r.tglBerangkat) + '<div class="sub-sel">' + esc(r.unberth || r.sbe || '-') + '</div></td><td class="utama-sel">KMP. ' + esc(r.namaKapal) + '<div class="sub-sel">' + esc(namaRef('cabang', r.idCabang)) + '</div></td>' +
               '<td>' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + '</td><td class="num">' + (r.tglTiba !== r.tglBerangkat ? fmt.tgl(r.tglTiba) + ' ' : '') + esc(r.jamTiba || r.berth || '-') + '</td>' +
               '<td class="num">' + fmt.angka(r.pnp) + '</td><td class="num">' + fmt.angka(r.kend) + '</td><td class="num">' + fmt.angka(r.jarak, 1) + '</td><td class="num">' + fmt.durasi(r.sailing) + '</td>' +
-              '<td class="num">' + fmt.angka(r.foCons, 0) + '</td><td class="num">' + fmt.angka(r.foJam, 1) + '</td><td>' + pilFO(r.statusFO) + '</td><td>' + pilStatus(r.status) + '</td>' +
+              '<td class="num">' + fmt.angka(r.foCons, 0) + '</td><td class="num">' + fmt.angka(r.foJam, 1) + '</td><td>' + pilFO(r.statusFO) + '</td><td class="num" style="white-space:nowrap">' + fmt.kirim(r) + '</td>' +
               '<td class="aksi">' + (r.status === 'DRAFT' && r.dibuatOleh === Sesi.uid ? '<button type="button" class="btn-aksi" data-edit="' + esc(r.id) + '" title="Lanjutkan draft" aria-label="Lanjutkan draft">' + ikon('pencil', 'k') + '</button>' : '<span class="btn-aksi" title="Lihat">' + ikon('eye', 'k') + '</span>') + '</td></tr>';
           }).join('') + '</tbody></table></div>' + paging(d.total, d.hal, d.per);
       }
@@ -137,17 +137,28 @@ Halaman.laporan.cari = function (q) {
   if (Router.kini && Router.kini.id === 'laporan' && !Router.kini.sub.length) Router.tampilkan({ redup: true }); else Router.ke('#/laporan');
 };
 
-/* Unduh laporan lengkap (Excel atau PDF) sesuai filter */
+/* Unduh laporan lengkap (Excel atau PDF) sesuai filter. Excel mengikuti format contoh "Port To Port": satu lembar per kapal. */
 function unduhLaporan(btn, f, jenis) {
   return sibuk(btn, Q('laporan.ekspor', f, { ttl: 10000 })).then(function (d) {
     if (!d.baris.length) return toast('waspada', 'Tidak ada laporan terkirim untuk diunduh.');
     var ic = d.kolom.indexOf('idCabang'), ir = d.kolom.indexOf('idRegional');
-    var baris = d.baris.map(function (r) { r = r.slice(); if (ic > -1) r[ic] = namaRef('cabang', r[ic]); if (ir > -1) r[ir] = namaRef('regional', r[ir]); return r; });
-    var judul = 'Laporan Port to Port ' + d.periode.map(fmt.periode).join(' – ');
+    var objek = d.baris.map(function (r) { var o = {}; d.kolom.forEach(function (k, i) { o[k] = r[i]; }); return o; });
+    var judul = 'Laporan Port to Port ' + d.periode.map(fmt.periode).join(' – '), rentang = d.periode[0] + (d.periode.length > 1 ? '_sd_' + d.periode[d.periode.length - 1] : '');
     if (jenis === 'excel') {
-      XLSX.unduh('Laporan_PTP_' + d.periode[0] + (d.periode.length > 1 ? '_sd_' + d.periode[d.periode.length - 1] : '') + '.xlsx', [{ nama: 'Laporan', kolom: d.kolom.map(function (k) { return LABEL_KOLOM[k] || k; }), baris: baris }]);
-      toast('sukses', fmt.angka(baris.length) + ' baris diunduh ke Excel.');
+      var kapalRef = {}; ref('kapal').forEach(function (k) { kapalRef[k.id] = k; });
+      var urut = [], peta = {};
+      objek.forEach(function (o) {
+        var k = peta[o.idKapal];
+        if (!k) { var rk = kapalRef[o.idKapal] || {}; k = peta[o.idKapal] = { nama: o.namaKapal || rk.nama || o.idKapal, regional: namaRef('regional', o.idRegional), cabang: namaRef('cabang', o.idCabang), standar: rk.standarFOJam, trip: [] }; urut.push(k); }
+        k.trip.push(o);
+      });
+      urut.sort(function (a, b) { return String(a.nama).localeCompare(String(b.nama)); });
+      var bagian = [f.idKapal ? urut[0].nama : f.idCabang ? 'Cab_' + namaRef('cabang', f.idCabang) : f.idRegional ? namaRef('regional', f.idRegional) : Sesi.me.peran === 'ADMIN_CABANG' ? 'Cab_' + namaRef('cabang', Sesi.me.idCabang) : Sesi.me.peran === 'KAPAL' ? urut[0].nama : ''];
+      var namaFile = ('Port_To_Port' + (bagian[0] ? '_' + bagian[0] : '') + '_' + rentang).replace(/[^A-Za-z0-9 ._-]/g, '').replace(/\s+/g, '_') + '.xlsx';
+      XLSX.unduhPTP(namaFile, { perusahaan: Sesi.boot.setelan.NAMA_PERUSAHAAN, kapal: urut });
+      toast('sukses', fmt.angka(objek.length) + ' perjalanan dari ' + urut.length + ' kapal diunduh ke Excel (satu lembar per kapal).');
     } else {
+      var baris = d.baris.map(function (r) { r = r.slice(); if (ic > -1) r[ic] = namaRef('cabang', r[ic]); if (ir > -1) r[ir] = namaRef('regional', r[ir]); return r; });
       var pilih = ['tglBerangkat', 'namaKapal', 'pelBerangkat', 'pelTiba', 'unberth', 'berth', 'pnp', 'kend', 'jarak', 'sailing', 'engine', 'foCons', 'foJam', 'foNM', 'fwCons', 'statusFO'], idx = pilih.map(function (k) { return d.kolom.indexOf(k); });
       var angka = {}; pilih.forEach(function (k, i) { if (['pnp', 'kend', 'jarak', 'foCons', 'foJam', 'foNM', 'fwCons'].indexOf(k) > -1) angka[i] = 1; });
       cetakTabel(judul, Sesi.boot.setelan.NAMA_PERUSAHAAN + ' · dicetak ' + new Date().toLocaleString('id-ID') + ' · ' + baris.length + ' perjalanan', pilih.map(function (k) { return LABEL_KOLOM[k]; }),

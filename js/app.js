@@ -61,6 +61,8 @@ var App = {
       Sesi.terapkanBoot(bootLama); Data.pulihkanSesi(); App.tampilShell(); Router.tampilkan();
       API.panggil('auth.boot', {}, { diam: true }).then(function (b) {
         if (hashData(b) !== hashData(bootLama)) { Sesi.terapkanBoot(b); App.gambarMenu(); App.gambarHeader(); Router.segarkanDiam(); }
+        else if (b.perluHitungUlang && Sesi.boot) Sesi.boot.perluHitungUlang = true;
+        setTimeout(App.hitungUlangOtomatis, 1500);
       }).catch(function (er) { if (er.code === 'AUTH_REQUIRED') Sesi.berakhir(er.message); });
       App.setelahMasuk();
     } else if (punyaSesi) {
@@ -186,17 +188,22 @@ var App = {
     $('#kembaliMasuk').onclick = function () { App.panelMasuk(null, email); };
   },
 
-  /* Login → boot → data dashboard dalam SATU panggilan */
+  /* Halaman awal terakhir per akun di perangkat ini (hanya petunjuk untuk prefetch; server yang menentukan) */
+  awalTersimpan: function (email) { try { var a = localStorage.getItem('ptp_awal_' + String(email || '').toLowerCase()); if (a && Halaman[a]) return a; } catch (e) { } return 'dashboard'; },
+  simpanAwal: function (email, awal) { try { localStorage.setItem('ptp_awal_' + String(email || '').toLowerCase(), awal); } catch (e) { } },
+
+  /* Login → boot → data halaman awal (Dashboard; akun Kapal → Entry Data) dalam SATU panggilan */
   masuk: function (email, sandi) {
     Data.hapusSemua();
-    var muat = Halaman.dashboard.muat({});
+    var tebak = App.awalTersimpan(email), muat = Halaman[tebak] && Halaman[tebak].muat ? Halaman[tebak].muat({}) : [];      // data halaman awal ikut dalam 1 panggilan
     return T('auth.login', { email: email, sandi: sandi }, { lengkap: true, sesudah: [['auth.boot', {}]].concat(muat) }).then(function (res) {
       Sesi.simpan(res.data.token, res.data.me);
       var boot = res.sesudah && res.sesudah[0];
       var lanjut = boot && boot.ok ? Promise.resolve(Sesi.terapkanBoot(boot.data)) : Sesi.muatBoot();
       return lanjut.then(function () {
+        var awal = Sesi.awal(); App.simpanAwal(email, awal);
         App.tampilShell();
-        if (location.hash !== '#/dashboard') history.replaceState(null, '', '#/dashboard');
+        if (location.hash !== '#/' + awal) history.replaceState(null, '', '#/' + awal);
         Router.tampilkan(); App.setelahMasuk();
         if (Sesi.me.harusGanti) setTimeout(function () { App.gantiSandi(true); }, 400);
       });
@@ -211,7 +218,7 @@ var App = {
     $('#app').innerHTML = '<div class="shell"><aside class="sidebar" id="sidebar" aria-label="Navigasi"><div class="merek"><span class="logo">' + ikon('ship', 'b') + '</span><span><b>PORT TO PORT</b><small>REPORT 2027</small></span></div><nav id="nav"></nav>' +
       '<div class="kaki"><span id="versi">v' + esc(Sesi.boot.versi) + '</span><button type="button" data-aksi="keluar">' + ikon('logout', 'k') + ' Keluar</button></div></aside>' +
       '<div class="utama"><header class="topbar" id="topbar"></header><main class="konten" id="konten"><div id="isi"></div></main>' +
-      '<footer class="footer-app"><span><b>' + esc(usaha) + '</b> · Port to Port Report 2027</span><span class="oranye">Data aktual saat kapal tiba · v' + esc(Sesi.boot.versi) + '</span></footer></div></div>';
+      '<footer class="footer-app"><span><b>' + esc(usaha) + '</b></span><span class="oranye">v' + esc(Sesi.boot.versi) + '</span></footer></div></div>';
     App.gambarMenu(); App.gambarHeader();
     if (!App._klik) { $('#app').addEventListener('click', App.klikGlobal); App._klik = true; }
   },
@@ -312,7 +319,7 @@ var App = {
       }).join('') : kosong('Belum ada laporan', 'Laporan yang terkirim bulan ini akan muncul di sini.');
       if (d.daftar[0]) localStorage.setItem('ptp_dibaca_' + Sesi.uid, d.daftar[0].waktu);
       var t = $('#titikLonceng'); if (t) t.hidden = true;
-      $$('[data-lihat]', p).forEach(function (b) { b.onclick = function () { App.tutupPop(); Router.ke('#/laporan/' + b.dataset.lihat); }; });
+      $$('[data-lihat]', p).forEach(function (b) { b.onclick = function () { App.tutupPop(); if (Sesi.boleh('laporan')) Router.ke('#/laporan/' + b.dataset.lihat); }; });
     }).catch(galat);
   },
   cekLonceng: function () {
@@ -332,8 +339,29 @@ var App = {
   },
 
   /* ---------------- setelah masuk: prefetch, polling, niat ---------------- */
+  /* Hitung ulang semua bulan (rumus status FO berubah): loop sampai backend melapor selesai */
+  hitungUlangSemua: function (o) {
+    o = o || {}; var tot = { bulan: 0, laporan: 0, berubah: 0 };
+    var lagi = function (dari) {
+      return T('laporan.hitungulang_semua', { dari: dari || '' }, { diam: !!o.diam, batasMs: 240000 }).then(function (h) {
+        tot.bulan += h.bulan; tot.laporan += h.laporan; tot.berubah += h.berubah; if (o.saat) o.saat(h, tot);
+        return h.selesai || !h.terakhir || h.terakhir === dari ? tot : lagi(h.terakhir);
+      });
+    };
+    return lagi('');
+  },
+  /* Super Admin: setelah pembaruan rumus, laporan lama dihitung ulang otomatis sekali (status ANOMALI/BOROS ikut diperbarui) */
+  hitungUlangOtomatis: function () {
+    var b = Sesi.boot; if (!b || !b.perluHitungUlang || !Sesi.me || Sesi.me.peran !== 'SUPER_ADMIN' || App._hu) return;
+    App._hu = true; toast('info', 'Memperbarui status ANOMALI/BOROS laporan lama… mohon tunggu, aplikasi tetap bisa dipakai.', 6000);
+    App.hitungUlangSemua({ diam: true }).then(function (tot) {
+      delete Sesi.boot.perluHitungUlang; App._hu = false; Data.hapusSemua();
+      toast('sukses', 'Status laporan lama diperbarui: ' + fmt.angka(tot.berubah) + ' dari ' + fmt.angka(tot.laporan) + ' laporan (' + fmt.angka(tot.bulan) + ' bulan).', 7000); Router.muatUlang(true);
+    }, function (er) { App._hu = false; toast('waspada', 'Pembaruan status laporan lama belum selesai (' + er.message + '). Jalankan dari Pengaturan → Hitung ulang semua bulan.', 9000); });
+  },
   setelahMasuk: function () {
     API.hangatkan('app');
+    setTimeout(App.hitungUlangOtomatis, 2500);
     Foto.pastikan();
     Data.prefetch(Sesi.boot.menu.slice(0, 5).reduce(function (a, m) { var d = Halaman[m.id]; return d && d.muat ? a.concat(d.muat({})) : a; }, []));
     if (App._sudah) return; App._sudah = true;

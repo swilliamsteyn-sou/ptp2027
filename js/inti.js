@@ -15,6 +15,12 @@ var fmt = {
   angka: function (n, d) { if (n === '' || n === null || n === undefined || !isFinite(n)) return '-'; return Number(n).toLocaleString('id-ID', { minimumFractionDigits: d || 0, maximumFractionDigits: d === undefined ? 2 : d }); },
   ringkas: function (n) { n = Number(n) || 0; var a = Math.abs(n); if (a >= 1e6) return (n / 1e6).toLocaleString('id-ID', { maximumFractionDigits: 1 }) + ' jt'; if (a >= 1e4) return (n / 1e3).toLocaleString('id-ID', { maximumFractionDigits: 0 }) + 'rb'; return n.toLocaleString('id-ID'); },
   tgl: function (s) { var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? +m[3] + ' ' + BLN[+m[2] - 1] + ' ' + m[1] : (s || '-'); },
+  /* Waktu laporan dikirim: tanggal di atas, jam di bawah. Draft belum punya waktu kirim. */
+  kirim: function (r) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(r.dikirim || '');
+    if (!m) return r.status === 'DRAFT' ? '<span class="pil draft">Draft</span>' : '<span class="sub-sel">-</span>';
+    return +m[3] + ' ' + BLN[+m[2] - 1] + ' ' + m[1] + '<div class="sub-sel">' + m[4] + ':' + m[5] + '</div>';
+  },
   waktu: function (s) { var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(s || ''); return m ? +m[3] + ' ' + BLN[+m[2] - 1] + ' ' + m[1] + ', ' + m[4] + ':' + m[5] : (s || '-'); },
   periode: function (p) { return p ? NAMA_BULAN[+p.slice(5, 7) - 1] + ' ' + p.slice(0, 4) : '-'; },
   durasi: function (j) { return Rumus.jamKeTeks(j); },
@@ -37,7 +43,7 @@ var Muat = { n: 0, t: null,
 /* ---------------- klien API ---------------- */
 var BACA = {};
 function aksiBaca(daftar) { daftar.split(/\s+/).forEach(function (a) { if (a) BACA[a] = 1; }); }
-aksiBaca('auth.boot dash.data monitor.data laporan.list laporan.get laporan.prev laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai auth.opsidaftar profil.foto');
+aksiBaca('auth.boot akses.get dash.data monitor.data laporan.list laporan.get laporan.prev laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai auth.opsidaftar profil.foto');
 function ApiError(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; }
 ApiError.prototype = Object.create(Error.prototype);
 
@@ -189,6 +195,8 @@ var Sesi = {
   },
   berakhir: function (pesan) { if (!this.me) return; this.hapus(); App.tampilMasuk(pesan || 'Sesi berakhir. Silakan masuk kembali.'); },
   peran: function () { return this.me ? this.me.peran : ''; },
+  /* halaman awal setelah masuk: ditentukan server per peran & hak akses (Kapal → Entry Data) */
+  awal: function () { var b = this.boot; return (b && b.awal && Halaman[b.awal] ? b.awal : (b && b.menu && b.menu[0] && Halaman[b.menu[0].id] ? b.menu[0].id : 'dashboard')); },
   boleh: function (idMenu) { return !!(this.boot && this.boot.menu.some(function (m) { return m.id === idMenu; })); }
 };
 
@@ -200,13 +208,13 @@ var Router = {
   urai: function () {
     var h = (location.hash || '#/').slice(2), q = {}, bagian = h.split('?'), jalur = bagian[0].split('/');
     (bagian[1] || '').split('&').forEach(function (x) { if (!x) return; var kv = x.split('='); q[decodeURIComponent(kv[0])] = decodeURIComponent(kv[1] || ''); });
-    return { id: jalur[0] || 'dashboard', sub: jalur.slice(1), q: q };
+    return { id: jalur[0] || Sesi.awal(), sub: jalur.slice(1), q: q };
   },
   ke: function (hash) { if (location.hash === hash) this.tampilkan(); else location.hash = hash; },
   tampilkan: function (o) {
     o = o || {};
     var r = this.urai(), def = Halaman[r.id], wadah = $('#isi'); if (!wadah) return;
-    if (!def || (def.menu !== false && !Sesi.boleh(def.menu || r.id))) { r = { id: 'dashboard', sub: [], q: {} }; def = Halaman.dashboard; if (location.hash !== '#/dashboard') history.replaceState(null, '', '#/dashboard'); }
+    if (!def || (def.menu !== false && !Sesi.boleh(def.menu || r.id))) { var awal = Sesi.awal(); r = { id: awal, sub: [], q: {} }; def = Halaman[awal] || Halaman.dashboard; if (location.hash !== '#/' + awal) history.replaceState(null, '', '#/' + awal); }
     var seq = ++this.seq, self = this, gulir = o.diam ? window.scrollY : 0;
     this.kini = r; App.tandaiMenu(r.id); document.title = (def.judul || 'PTP') + ' — PORT TO PORT REPORT 2027'; App.setJudulHal(def.judul);
     var el = document.createElement('div'); el.className = 'isi-hal';

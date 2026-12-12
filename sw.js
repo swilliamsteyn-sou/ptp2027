@@ -1,6 +1,6 @@
 /* Service worker: aset statis cache-dulu + segarkan di latar; navigasi jaringan-dulu dengan cadangan offline.
    Permintaan ke Google Apps Script TIDAK PERNAH di-cache di sini (data diatur lapisan data aplikasi). */
-const VERSI = '1.1.0';
+const VERSI = '1.2.0';
 const CACHE = 'ptp2027-' + VERSI;
 const ASET = ['./', './index.html', './manifest.json', './css/style.css?v=' + VERSI, './js/config.js?v=' + VERSI, './js/ikon.js?v=' + VERSI, './js/rumus.js?v=' + VERSI,
   './js/inti.js?v=' + VERSI, './js/grafik.js?v=' + VERSI, './js/xlsx.js?v=' + VERSI, './js/hal-dashboard.js?v=' + VERSI, './js/hal-entry.js?v=' + VERSI,

@@ -58,6 +58,7 @@ Router.daftar('pengaturan', {
       });
       ctx.aksi('cache', function (b) { sibuk(b, T('sistem.cache', {})).then(function (x) { toast('sukses', x.pesan); Router.muatUlang(true); }, galat); });
       ctx.aksi('hitung-ulang', function (b) { self.jalankanHitungUlang(ctx, b); });
+      ctx.aksi('hitung-ulang-semua', function (b) { self.hitungUlangSemua(ctx, b); });
       ctx.aksi('pindai', function (b) { self.pindai(ctx, b); });
       ctx.aksi('impor', function (b) { self.impor(ctx, b); });
     });
@@ -78,9 +79,15 @@ Router.daftar('pengaturan', {
   hitungUlang: function () {
     var p = periodeKini(), awal = p.slice(0, 4) + '-01';
     return '<section class="kartu" style="margin-top:16px"><div class="kk"><h3>' + ikon('refresh') + ' Hitung ulang laporan terkirim</h3></div><div class="ki" style="display:grid;gap:14px">' +
-      '<div class="peringatan info">' + ikon('info') + '<span>Rumus v1.1.0 (Sailing = Unberth → Arr Time, Standby = SBE→Unberth + Arr→Berth/FWE, status BOROS/ANOMALI) berlaku otomatis untuk laporan baru. Jalankan ini sekali setelah memperbarui aplikasi atau mengubah batas/toleransi agar laporan lama ikut dihitung ulang. Data yang Anda isi tidak berubah, hanya kolom hasil hitung.</span></div>' +
+      '<div class="peringatan info">' + ikon('info') + '<span>Rumus terbaru (Sailing = Unberth → Arr Time, Standby = SBE→Unberth + Arr→Berth/FWE; status <b>ANOMALI</b> bila ROB FO ≤ 0, FO CONS ≤ 0, atau FO/jam ≤ 0; BOROS di atas standar) berlaku otomatis untuk laporan baru. Jalankan ini setelah memperbarui aplikasi atau mengubah batas/toleransi agar laporan lama ikut dihitung ulang. Data yang Anda isi tidak berubah, hanya kolom hasil hitung.</span></div>' +
       '<div class="g-form"><div class="fld"><label for="hu_dari">Dari bulan</label><select class="inp" id="hu_dari">' + opsiPeriode(awal, 36) + '</select></div><div class="fld"><label for="hu_sampai">Sampai bulan</label><select class="inp" id="hu_sampai">' + opsiPeriode(p, 36) + '</select></div></div>' +
-      '<div class="bilah-aksi"><button class="btn garis" data-aksi="hitung-ulang">' + ikon('refresh', 'k') + 'Hitung ulang</button></div><div id="hasilHU" aria-live="polite"></div></div></section>';
+      '<div class="bilah-aksi"><button class="btn garis" data-aksi="hitung-ulang">' + ikon('refresh', 'k') + 'Hitung ulang rentang ini</button><button class="btn primer" data-aksi="hitung-ulang-semua">' + ikon('refresh', 'k') + 'Hitung ulang SEMUA bulan</button></div><div id="hasilHU" aria-live="polite"></div></div></section>';
+  },
+  hitungUlangSemua: function (ctx, b) {
+    var h = $('#hasilHU', ctx.el); b.classList.add('sibuk'); h.innerHTML = '<div class="peringatan info">' + ikon('info') + '<span id="progHU">Memulai…</span></div>';
+    App.hitungUlangSemua({ saat: function (x, tot) { var e = $('#progHU', ctx.el); if (e) e.textContent = fmt.angka(tot.bulan) + ' bulan diproses · ' + fmt.angka(tot.berubah) + ' dari ' + fmt.angka(tot.laporan) + ' laporan diperbarui' + (x.selesai ? '' : '… melanjutkan'); } })
+      .then(function (tot) { b.classList.remove('sibuk'); if (Sesi.boot) delete Sesi.boot.perluHitungUlang; toast('sukses', 'Selesai: ' + fmt.angka(tot.bulan) + ' bulan, ' + fmt.angka(tot.berubah) + ' dari ' + fmt.angka(tot.laporan) + ' laporan diperbarui.'); Data.hapusSemua(); Router.muatUlang(true); },
+        function (er) { b.classList.remove('sibuk'); galat(er); });
   },
   jalankanHitungUlang: function (ctx, b) {
     var dari = $('#hu_dari', ctx.el).value, sampai = $('#hu_sampai', ctx.el).value, h = $('#hasilHU', ctx.el), daftar = [];
