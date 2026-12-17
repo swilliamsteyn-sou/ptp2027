@@ -223,11 +223,14 @@ var App = {
   },
   gambarMenu: function () {
     var grup = {}, urut = [], badge = (Sesi.boot && Sesi.boot.badge) || {};
+    /* ikon berwarna dari satu sprite (icons/ikon-menu.webp, 17 sel) — id menu tak dikenal tetap memakai ikon garis */
+    var SEL = { dashboard: 0, entry: 1, monitoring: 5, laporan: 6, 'master-kapal': 11, 'master-cabang': 7, 'master-regional': 9, 'master-pelabuhan': 2, 'master-cuaca': 12, 'master-laut': 4, pengguna: 8, notifikasi: 13, audit: 10, pengaturan: 15 };
+    var ikonMenu = function (m) { return SEL[m.id] == null ? ikon(m.ikon) : '<span class="ikm" style="--i:' + SEL[m.id] + '" aria-hidden="true"></span>'; };
     Sesi.boot.menu.forEach(function (m) { if (!grup[m.grup]) { grup[m.grup] = []; urut.push(m.grup); } grup[m.grup].push(m); });
     $('#nav').innerHTML = urut.map(function (g) {
       return '<div class="grup"><p>' + esc(g) + '</p>' + grup[g].map(function (m) {
         var n = badge[m.id] || 0;
-        return '<a href="#/' + m.id + '" data-menu="' + m.id + '">' + ikon(m.ikon) + '<span>' + esc(m.label) + '</span>' + (n ? '<span class="lencana" aria-label="' + n + ' menunggu">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</a>';
+        return '<a href="#/' + m.id + '" data-menu="' + m.id + '">' + ikonMenu(m) + '<span>' + esc(m.label) + '</span>' + (n ? '<span class="lencana" aria-label="' + n + ' menunggu">' + (n > 99 ? '99+' : n) + '</span>' : '') + '</a>';
       }).join('') + '</div>';
     }).join('');
     if (Router.kini) App.tandaiMenu(Router.kini.id);

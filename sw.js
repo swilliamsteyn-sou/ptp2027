@@ -1,11 +1,11 @@
 /* Service worker: aset statis cache-dulu + segarkan di latar; navigasi jaringan-dulu dengan cadangan offline.
    Permintaan ke Google Apps Script TIDAK PERNAH di-cache di sini (data diatur lapisan data aplikasi). */
 const VERSI = '1.2.0';
-const CACHE = 'ptp2027-' + VERSI + '-merek2';
+const CACHE = 'ptp2027-' + VERSI + '-merek3';
 const ASET = ['./', './index.html', './manifest.json', './css/style.css?v=' + VERSI, './js/config.js?v=' + VERSI, './js/ikon.js?v=' + VERSI, './js/rumus.js?v=' + VERSI,
   './js/inti.js?v=' + VERSI, './js/grafik.js?v=' + VERSI, './js/xlsx.js?v=' + VERSI, './js/hal-dashboard.js?v=' + VERSI, './js/hal-entry.js?v=' + VERSI,
   './js/hal-laporan.js?v=' + VERSI, './js/hal-monitoring.js?v=' + VERSI, './js/hal-master.js?v=' + VERSI, './js/hal-pengguna.js?v=' + VERSI,
-  './js/hal-sistem.js?v=' + VERSI, './js/app.js?v=' + VERSI, './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/logo-ikon.png', './icons/logo-ptp.webp', './icons/latar-masuk.jpg'];
+  './js/hal-sistem.js?v=' + VERSI, './js/app.js?v=' + VERSI, './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png', './icons/logo-ikon.png', './icons/logo-ptp.webp', './icons/ikon-menu.webp', './icons/favicon-32.png', './icons/favicon-48.png', './icons/latar-masuk.jpg'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASET.map((u) => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x !== CACHE).map((x) => caches.delete(x)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', (e) => {
