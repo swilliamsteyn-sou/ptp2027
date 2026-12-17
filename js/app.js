@@ -75,10 +75,9 @@ var App = {
     document.title = 'Masuk — ' + NAMA_APP;
     $$('.lapis').forEach(function (l) { l.remove(); }); App.tutupLaci();
     var usaha = App.namaUsaha();
-    $('#app').innerHTML = '<div class="masuk"><section class="masuk-kiri"><div class="merek"><span class="logo">' + ikon('ship', 'b') + '</span><span class="nama"><b>' + NAMA_APP + '</b><small>' + esc(usaha) + '</small></span></div>' +
+    $('#app').innerHTML = '<div class="masuk"><section class="masuk-kiri"><div class="merek"><span class="logo-kartu"><img src="./icons/logo-ptp.webp" alt="' + NAMA_APP + '" width="600" height="224"></span><span class="nama"><small>' + esc(usaha) + '</small></span></div>' +
       '<div class="tengah"><h1>Laporan armada, satu sistem terpusat.</h1><p>Catat perjalanan Port to Port saat kapal tiba di pelabuhan tujuan — data aktual dari atas kapal. Pantau BBM, air tawar, dan pelumas seluruh armada.</p></div>' +
-      '<small class="usaha"><b>' + esc(usaha) + '</b> · Integrated Fleet Operational Reporting</small>' +
-      '<svg class="ilustrasi" viewBox="0 0 520 260" fill="none" aria-hidden="true"><path d="M0 210c40 22 80 22 120 0s80-22 120 0 80 22 120 0 80-22 120 0 40 11 40 11" stroke="rgba(255,255,255,.25)" stroke-width="4"/><path d="M0 238c40 18 80 18 120 0s80-18 120 0 80 18 120 0 80-18 120 0" stroke="rgba(255,255,255,.12)" stroke-width="4"/><path d="M110 176h300l-36 34H146z" fill="rgba(255,103,3,.28)" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M160 176v-46h170l40 46" stroke="#fff" stroke-width="3" stroke-linejoin="round"/><path d="M190 130v-30h100v30" stroke="#fff" stroke-width="3"/><path d="M200 150h18M236 150h18M272 150h18M308 150h18" stroke="#FF9A52" stroke-width="5" stroke-linecap="round"/><path d="M240 100V62M240 62l34 14-34 12" stroke="#FF6703" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"/></svg></section>' +
+      '<small class="usaha"><b>' + esc(usaha) + '</b> · Integrated Fleet Operational Reporting</small>' + '</section>' +
       '<section class="masuk-kanan" id="panelKanan"></section></div>';
     API.hangatkan('masuk');
     App.panelMasuk(pesan);
@@ -215,7 +214,7 @@ var App = {
   tampilShell: function () {
     var usaha = App.namaUsaha();
     try { localStorage.setItem('ptp_usaha', usaha); } catch (e) { }
-    $('#app').innerHTML = '<div class="shell"><aside class="sidebar" id="sidebar" aria-label="Navigasi"><div class="merek"><span class="logo">' + ikon('ship', 'b') + '</span><span><b>PORT TO PORT</b><small>REPORT 2027</small></span></div><nav id="nav"></nav>' +
+    $('#app').innerHTML = '<div class="shell"><aside class="sidebar" id="sidebar" aria-label="Navigasi"><div class="merek"><span class="logo gambar"><img src="./icons/logo-ikon.png" alt="" width="128" height="128"></span><span><b>PORT TO PORT</b><small>REPORT 2027</small></span></div><nav id="nav"></nav>' +
       '<div class="kaki"><span id="versi">v' + esc(Sesi.boot.versi) + '</span><button type="button" data-aksi="keluar">' + ikon('logout', 'k') + ' Keluar</button></div></aside>' +
       '<div class="utama"><header class="topbar" id="topbar"></header><main class="konten" id="konten"><div id="isi"></div></main>' +
       '<footer class="footer-app"><span><b>' + esc(usaha) + '</b></span><span class="oranye">v' + esc(Sesi.boot.versi) + '</span></footer></div></div>';
