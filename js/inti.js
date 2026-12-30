@@ -22,6 +22,9 @@ var fmt = {
     return +m[3] + ' ' + BLN[+m[2] - 1] + ' ' + m[1] + '<div class="sub-sel">' + m[4] + ':' + m[5] + '</div>';
   },
   waktu: function (s) { var m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(s || ''); return m ? +m[3] + ' ' + BLN[+m[2] - 1] + ' ' + m[1] + ', ' + m[4] + ':' + m[5] : (s || '-'); },
+  /* Wind tersimpan gabungan (W-10) dan ditampilkan "W - 10"; speed selalu satu angka di belakang titik (6.5) */
+  wind: function (s) { return String(s === null || s === undefined ? '' : s).replace(/^\s*(NE|NW|SE|SW|N|E|S|W)\s*-\s*(\d)/i, function (m, a, k) { return a.toUpperCase() + ' - ' + k; }); },
+  speed: function (n) { return n === '' || n === null || n === undefined || !isFinite(n) ? '-' : Math.abs(n * 10 - Math.round(n * 10)) < 1e-6 ? Number(n).toFixed(1) : String(n); },
   periode: function (p) { return p ? NAMA_BULAN[+p.slice(5, 7) - 1] + ' ' + p.slice(0, 4) : '-'; },
   durasi: function (j) { return Rumus.jamKeTeks(j); },
   delta: function (d) { if (d === null || d === undefined) return '<span class="ket">bulan lalu belum ada data</span>'; var naik = d >= 0; return '<span class="ket"><span class="' + (naik ? 'naik' : 'turun') + '">' + (naik ? '▲ +' : '▼ ') + fmt.angka(d, 1) + '%</span> dari bulan lalu</span>'; }
@@ -43,7 +46,7 @@ var Muat = { n: 0, t: null,
 /* ---------------- klien API ---------------- */
 var BACA = {};
 function aksiBaca(daftar) { daftar.split(/\s+/).forEach(function (a) { if (a) BACA[a] = 1; }); }
-aksiBaca('auth.boot akses.get dash.data monitor.data laporan.list laporan.get laporan.prev laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai auth.opsidaftar profil.foto fleetiq.status');
+aksiBaca('auth.boot akses.get dash.data monitor.data laporan.list laporan.get laporan.prev laporan.terakhir laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai auth.opsidaftar profil.foto fleetiq.status');
 function ApiError(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; }
 ApiError.prototype = Object.create(Error.prototype);
 

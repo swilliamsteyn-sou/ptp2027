@@ -85,7 +85,7 @@ Router.daftar('laporan', {
       if (r.peringatan) html += '<div class="peringatan waspada" style="margin-bottom:16px">' + ikon('alert') + '<div><b>Peringatan</b><ul>' + String(r.peringatan).split(' | ').map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>';
       html += '<div class="g-entri"><section class="kartu"><div class="ki" style="display:grid;gap:14px">' +
         grup('Perjalanan', dd('tglBerangkat', fmt.tgl(r.tglBerangkat)) + dd('tglTiba', fmt.tgl(r.tglTiba)) + dd('pelBerangkat') + dd('pelTiba') + dd('sbe') + dd('unberth') + dd('jamTiba') + dd('berth') + dd('fwe') + dd('course')) +
-        grup('Navigasi & muatan', dd('speed') + dd('wind') + dd('laut') + dd('cuaca') + dd('pnp', fmt.angka(r.pnp)) + dd('kend', fmt.angka(r.kend))) +
+        grup('Navigasi & muatan', dd('speed', fmt.speed(r.speed)) + dd('wind', esc(fmt.wind(r.wind) || '-')) + dd('laut') + dd('cuaca') + dd('pnp', fmt.angka(r.pnp)) + dd('kend', fmt.angka(r.kend))) +
         (function () { var gs = (Sesi.boot.konst && Sesi.boot.konst.golongan) || [], isi = gs.filter(function (x) { return r[x.k] !== '' && r[x.k] !== undefined && Number(r[x.k]) > 0; });
           return isi.length ? grup('Kendaraan per golongan', isi.map(function (x) { return '<div><dt>Gol ' + esc(x.kode) + '</dt><dd>' + fmt.angka(r[x.k]) + '</dd></div>'; }).join('')) : ''; })() +
         (d.nearMiss ? grup('Near Miss', [['Waktu', fmt.tgl(d.nearMiss.tanggal) + ' ' + esc(d.nearMiss.jam)], ['Lokasi', esc(d.nearMiss.lokasi) + (d.nearMiss.posisi ? ' · ' + esc(d.nearMiss.posisi) : '')],

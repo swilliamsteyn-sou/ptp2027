@@ -572,3 +572,10 @@ button.info-kartu { cursor: pointer; } button.info-kartu:disabled { cursor: defa
 .gol-ket { display: block; font-weight: 400; font-size: 12px; line-height: 16px; color: var(--teks-2); }
 .bantu-langkah { margin: 0; font-size: 12.5px; color: var(--teks-2); }
 .w-badan textarea.inp { min-height: 84px; resize: vertical; }
+
+/* v1.4.0 — kartu laporan terakhir (akun Kapal) */
+.kartu-terakhir { margin-bottom: 16px; }
+.terakhir-rute { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; margin-bottom: 12px; font-size: 16px; }
+.terakhir-rute span { display: inline-flex; align-items: center; gap: 6px; color: var(--teks-2); font-weight: 600; font-size: 14px; }
+.dl-terakhir dd small { color: var(--teks-2); font-weight: 400; }
+@media (min-width: 900px) { .dl-terakhir { grid-template-columns: repeat(4, minmax(0, 1fr)); } .dl-terakhir div { border-right: 1px solid var(--garis); } }

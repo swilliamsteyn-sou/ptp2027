@@ -189,7 +189,7 @@ var XLSX = (function () {
       put(9, pecahan(r.fwe), { nf: FMT.jam, h: 'center' });
       put(10, course(r.course), { h: 'center' });
       put(11, num(r.speed), { nf: '0.0', h: 'center' });
-      put(12, r.wind || '', { h: 'center' });
+      put(12, fmt.wind(r.wind), { h: 'center' });
       put(13, r.laut || '', { h: 'center' });
       put(14, r.cuaca || '', { h: 'center' });
       ['robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans'].forEach(function (f, j) { put(15 + j, num(r[f]), { nf: '#,##0', h: 'right' }); });
