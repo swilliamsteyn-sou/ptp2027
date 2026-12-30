@@ -69,7 +69,8 @@ var MasterUI = {
       var cab = ref('cabang').filter(function (c) { return Sesi.me.peran === 'SUPER_ADMIN' || (Sesi.me.peran === 'ADMIN_REGIONAL' ? c.idRegional === Sesi.me.idRegional : c.id === Sesi.me.idCabang); });
       isi += f('idCabang', 'Cabang <span class="wajib">*</span>', '<select class="inp" id="m_idCabang" name="idCabang">' + opsi(cab, r.idCabang || (cab.length === 1 ? cab[0].id : ''), 'Pilih cabang') + '</select>') +
         f('tipe', 'Tipe', inp('tipe', 'Ro-Ro')) + f('gt', 'GT', inp('gt', '', 'angka')) + f('kapPnp', 'Kapasitas Penumpang', inp('kapPnp', '', 'angka')) + f('kapKend', 'Kapasitas Kendaraan', inp('kapKend', '', 'angka')) +
-        f('standarFOJam', 'Standar FO / Jam (L)', inp('standarFOJam', '51.9', 'angka'), 'Dipakai untuk status BOROS (di atas standar) dan ANOMALI (di bawah ' + (Sesi.boot.setelan.ANOMALI_BATAS_PERSEN || 50) + '% standar).');
+        f('standarFOJam', 'Standar FO / Jam (L)', inp('standarFOJam', '51.9', 'angka'), 'Dipakai untuk status BOROS (di atas standar) dan ANOMALI (di bawah ' + (Sesi.boot.setelan.ANOMALI_BATAS_PERSEN || 50) + '% standar).') +
+        f('minROB', 'Batas minimum ROB FO (L)', inp('minROB', '5000', 'angka'), 'Dipakai kartu estimasi pengisian FO di Entry Data: kru diingatkan sebelum ROB turun ke angka ini.');
       var pil = ref('pelabuhan'), dipilih = r.rute || [];
       isi += '<div class="fld" style="grid-column:1/-1"><label>Rute pelabuhan kapal</label>' +
         (pil.length ? '<div class="pil-rute" id="m_rute" role="group" aria-label="Rute pelabuhan">' + pil.map(function (p) { return '<label class="cek-rute"><input type="checkbox" name="rute_" value="' + esc(p.id) + '"' + (dipilih.indexOf(p.id) > -1 ? ' checked' : '') + '><span>' + esc(p.nama) + '</span></label>'; }).join('') + '</div>'

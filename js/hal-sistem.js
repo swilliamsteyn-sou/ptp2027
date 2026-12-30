@@ -45,11 +45,12 @@ Router.daftar('pengaturan', {
   muat: function () { return [['setelan.get', {}]]; },
   render: function (ctx) {
     var st = ctx.st, self = this; st.tab = st.tab || 'umum';
-    return Q('setelan.get', {}).then(function (d) {
+    return Promise.all([Q('setelan.get', {}), st.tab === 'fleetiq' ? Q('fleetiq.status', {}) : null]).then(function (hs) {
+      var d = hs[0], fq = hs[1];
       if (ctx.basi()) return;
       var html = '<div class="kepala"><div><h1>Pengaturan</h1><p>Pengaturan umum, parameter perhitungan, migrasi data lama, dan informasi sistem.</p></div></div>' +
-        tabBar(st.tab, [['umum', 'Umum & Parameter', 'settings'], ['migrasi', 'Migrasi Data Lama', 'database'], ['sistem', 'Sistem', 'shield']]);
-      if (st.tab === 'umum') html += self.umum(d); else if (st.tab === 'migrasi') html += self.migrasi(st); else html += self.sistem(d);
+        tabBar(st.tab, [['umum', 'Umum & Parameter', 'settings'], ['migrasi', 'Migrasi Data Lama', 'database'], ['fleetiq', 'Integrasi FleetIQ', 'send'], ['sistem', 'Sistem', 'shield']]);
+      if (st.tab === 'umum') html += self.umum(d); else if (st.tab === 'migrasi') html += self.migrasi(st); else if (st.tab === 'fleetiq') html += self.fleetiq(fq); else html += self.sistem(d);
       ctx.el.innerHTML = html;
       ctx.on('click', '[data-tab]', function (e, t) { st.tab = t.dataset.tab; Router.tampilkan({ diam: true }); });
       ctx.aksi('simpan-umum', function (b) {
@@ -61,7 +62,29 @@ Router.daftar('pengaturan', {
       ctx.aksi('hitung-ulang-semua', function (b) { self.hitungUlangSemua(ctx, b); });
       ctx.aksi('pindai', function (b) { self.pindai(ctx, b); });
       ctx.aksi('impor', function (b) { self.impor(ctx, b); });
+      ctx.aksi('fq-simpan', function (b) {
+        var url = $('#fqUrl', ctx.el).value.trim(), key = $('#fqKey', ctx.el).value.trim();
+        if (url && !/^https:\/\/\S+$/.test(url)) return toast('waspada', 'Alamat endpoint harus diawali https://');
+        if (!url && !key) return toast('info', 'Tidak ada perubahan.');
+        sibuk(b, T('rahasia.simpan', { kunci: 'FLEETIQ_URL', nilai: url }).then(function () { return T('rahasia.simpan', { kunci: 'FLEETIQ_API_KEY', nilai: key }); }))
+          .then(function () { toast('sukses', 'Pengaturan FleetIQ tersimpan aman di Script Properties.'); Router.tampilkan({ diam: true }); }, galat);
+      });
+      ctx.aksi('fq-kirim', function (b) { sibuk(b, T('fleetiq.kirim', {})).then(function (x) { toast(x.gagal ? 'waspada' : 'sukses', 'Terkirim ' + x.terkirim + ', gagal ' + x.gagal + '.'); Router.tampilkan({ diam: true }); }, galat); });
     });
+  },
+  fleetiq: function (f) {
+    f = f || { siap: false, url: {}, key: {}, hitung: {}, terbaru: [] };
+    var h = f.hitung || {}, mini = function (l, n) { return '<div class="kartu mini"><small>' + l + '</small><b>' + fmt.angka(n || 0) + '</b></div>'; };
+    return '<section class="kartu"><div class="kk"><h3>' + ikon('send') + ' Integrasi FleetIQ (Near Miss)</h3></div><div class="ki" style="display:grid;gap:14px">' +
+      '<div class="peringatan ' + (f.siap ? 'sukses' : 'info') + '">' + ikon(f.siap ? 'checkc' : 'info') + '<span>' + (f.siap ? 'Tersambung. Near Miss dari laporan terkirim dikirim otomatis ke FleetIQ setiap menit.' :
+        'Belum tersambung. Near Miss tetap tersimpan di aplikasi dan menunggu di antrean. Isi alamat endpoint dan API key dari FleetIQ di bawah, maka antrean terkirim otomatis.') + '</span></div>' +
+      '<div class="strip">' + mini('Menunggu dikirim', h.ANTRI) + mini('Terkirim ke FleetIQ', h.TERKIRIM) + mini('Gagal (dicoba ulang)', h.GAGAL) + mini('Masih draft', h.DRAFT) + '</div>' +
+      '<div class="g-form"><div class="fld"><label for="fqUrl">Alamat endpoint API FleetIQ</label><input class="inp" id="fqUrl" autocomplete="off" placeholder="' + esc(f.url.ada ? f.url.samar : 'https://…') + '"><small class="bantu">' + (f.url.ada ? 'Sudah diisi. Kosongkan bila tidak ingin mengubah.' : 'Dari dokumen API FleetIQ.') + '</small></div>' +
+      '<div class="fld"><label for="fqKey">API key FleetIQ</label><input class="inp" id="fqKey" type="password" autocomplete="new-password" placeholder="' + esc(f.key.ada ? f.key.samar : 'API key') + '"><small class="bantu">Disimpan di Script Properties, tidak pernah ditampilkan utuh. Kosongkan bila tidak ingin mengubah; ketik __HAPUS__ untuk menghapus.</small></div></div>' +
+      '<div class="bilah-aksi"><button class="btn primer" data-aksi="fq-simpan">' + ikon('save', 'k') + 'Simpan</button>' + (f.siap ? '<button class="btn garis" data-aksi="fq-kirim">' + ikon('send', 'k') + 'Kirim antrean sekarang</button>' : '') + '</div>' +
+      (f.terbaru && f.terbaru.length ? '<p class="subjudul">Near Miss terbaru</p><div class="tblwrap"><table class="tbl"><thead><tr><th>Tanggal</th><th>Kapal</th><th>Kategori</th><th>Potensi</th><th>FleetIQ</th></tr></thead><tbody>' +
+        f.terbaru.map(function (x) { return '<tr><td>' + fmt.tgl(x.tanggal) + ' ' + esc(x.jam) + '</td><td>KMP. ' + esc(x.namaKapal) + '</td><td>' + esc(x.kategori) + '</td><td>' + esc(x.potensi) + '</td><td title="' + esc(x.responKirim || '') + '">' + esc(x.statusKirim === 'TERKIRIM' ? 'Terkirim' : x.statusKirim === 'GAGAL' ? 'Gagal' : 'Menunggu') + '</td></tr>'; }).join('') +
+        '</tbody></table></div>' : '<p style="margin:0;color:var(--teks-2)">Belum ada laporan Near Miss terkirim.</p>') + '</div></section>';
   },
   umum: function (d) {
     var u = d.umum, f = function (k, label, isi, bantu) { return '<div class="fld"><label for="s_' + k + '">' + label + '</label>' + isi + '<small class="bantu">' + esc(bantu || (u[k] || {}).ket || '') + '</small></div>'; };

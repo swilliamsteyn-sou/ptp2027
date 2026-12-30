@@ -10,18 +10,49 @@ var Entri = {
     { judul: 'Rute Perjalanan', sub: 'Pilih kapal, pelabuhan tolak, pelabuhan tujuan, dan tanggal berangkat.', ik: 'route', f: ['idKapal', 'pelBerangkat', 'pelTiba', 'tglBerangkat'] },
     { judul: 'Waktu Operasional', sub: 'Jam aktual dari buku harian kapal.', ik: 'clock', f: ['sbe', 'unberth', 'tglTiba', 'jamTiba', 'berth', 'fwe'] },
     { judul: 'Navigasi & Cuaca', sub: 'Kondisi pelayaran.', ik: 'navigation', f: ['course', 'speed', 'wind', 'laut', 'cuaca'] },
-    { judul: 'Muatan', sub: 'Jumlah penumpang dan kendaraan yang diangkut.', ik: 'people', f: ['pnp', 'kend'] },
+    { judul: 'Muatan', sub: 'Jumlah penumpang dan kendaraan per golongan yang diangkut.', ik: 'people', f: ['pnp', 'kend', 'gI', 'gII', 'gIII', 'gIVA', 'gIVB', 'gVA', 'gVB', 'gVIA', 'gVIB', 'gVII', 'gVIII', 'gIX'] },
     { judul: 'BBM, Air Tawar & Pelumas', sub: 'Isi ROB (sisa di kapal) setelah kapal tiba.', ik: 'fuel', f: ['robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans'] },
+    { judul: 'Keselamatan (Near Miss)', sub: 'Laporkan kejadian hampir celaka. Setiap kapal wajib minimal 1 laporan Near Miss per minggu.', ik: 'shield', f: ['nm_ada', 'nm_tanggal', 'nm_jam', 'nm_lokasi', 'nm_posisi', 'nm_kategori', 'nm_potensi', 'nm_uraian', 'nm_tindakan'] },
     { judul: 'Tinjau & Kirim', sub: 'Periksa hasil hitung otomatis sebelum mengirim.', ik: 'checkc', f: ['remarks'] }
   ],
   WAJIB: [['idKapal', 'Kapal'], ['tglBerangkat', 'Tanggal berangkat'], ['pelBerangkat', 'Pelabuhan tolak'], ['pelTiba', 'Pelabuhan tujuan'], ['unberth', 'Unberth'], ['tglTiba', 'Tanggal tiba'], ['jamTiba', 'Jam tiba (ARR TIME)'], ['berth', 'Berth'],
-    ['speed', 'Speed'], ['pnp', 'Jumlah penumpang'], ['kend', 'Jumlah kendaraan'], ['robFO', 'ROB FO'], ['robFW', 'ROB FW']],
-  ANGKA: ['speed', 'pnp', 'kend', 'robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans'],
+    ['speed', 'Speed'], ['pnp', 'Jumlah penumpang'], ['robFO', 'ROB FO'], ['robFW', 'ROB FW']],
+  ANGKA: ['speed', 'pnp', 'kend', 'robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans', 'gI', 'gII', 'gIII', 'gIVA', 'gIVB', 'gVA', 'gVB', 'gVIA', 'gVIB', 'gVII', 'gVIII', 'gIX'],
+  GOL_KUNCI: ['gI', 'gII', 'gIII', 'gIVA', 'gIVB', 'gVA', 'gVB', 'gVIA', 'gVIB', 'gVII', 'gVIII', 'gIX'],
+  NM_F: ['nm_ada', 'nm_tanggal', 'nm_jam', 'nm_lokasi', 'nm_posisi', 'nm_kategori', 'nm_potensi', 'nm_uraian', 'nm_tindakan'],
+  /* v1.3.0: golongan kendaraan & pilihan Near Miss dikirim server lewat auth.boot (konst); cadangan bila belum ada */
+  gol: function () { var k = Sesi.boot.konst; return (k && k.golongan) || this.GOL_KUNCI.map(function (x) { return { k: x, kode: x.slice(1), ket: '' }; }); },
+  konst: function (n, cad) { var k = Sesi.boot.konst; return (k && k[n]) || cad; },
 
   /* ---------- helper ---------- */
   langkahDari: function (nama) { for (var i = 0; i < this.LANGKAH.length; i++) if (this.LANGKAH[i].f.indexOf(nama) > -1) return i; return 0; },
   kapalDipilih: function () { var id = this.E && this.E.v.idKapal; return ref('kapal').filter(function (k) { return k.id === id; })[0] || null; },
-  data: function () { var o = {}, v = this.E.v; this.FIELDS.forEach(function (k) { var x = v[k]; o[k] = x === undefined || x === null ? '' : String(x).trim(); }); return o; },
+  data: function () {
+    var o = {}, v = this.E.v; this.FIELDS.concat(this.GOL_KUNCI, this.NM_F).forEach(function (k) { var x = v[k]; o[k] = x === undefined || x === null ? '' : String(x).trim(); });
+    if (this.GOL_KUNCI.some(function (k) { return o[k] !== ''; })) o.kend = String(this.totalKend(o));
+    return o;
+  },
+  totalKend: function (o) { return this.GOL_KUNCI.reduce(function (s, k) { return s + (parseInt(o[k], 10) || 0); }, 0); },
+  nmData: function (d) {
+    if (d.nm_ada !== 'YA') return { ada: false };
+    return { ada: true, tanggal: d.nm_tanggal, jam: d.nm_jam, lokasi: d.nm_lokasi, posisi: d.nm_posisi, kategori: d.nm_kategori, potensi: d.nm_potensi, uraian: d.nm_uraian, tindakan: d.nm_tindakan };
+  },
+  tambahHari: function (tgl, n) { var d = new Date(tgl + 'T00:00:00Z'); if (isNaN(d)) return tgl; d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
+  /* Kartu estimasi pengisian FO berikutnya: ROB (yang diketik, atau laporan sebelumnya) − batas minimum, dibagi rata-rata pemakaian 7 hari terakhir. Pengingat saja, tidak disimpan. */
+  estimasiFO: function () {
+    var E = this.E, e = E.prev.estimasiFO; if (!e) return '';
+    var kotak = function (kelas, isi) { return '<div class="peringatan ' + kelas + '">' + ikon('fuel') + '<div><b>Estimasi pengisian FO berikutnya</b><br>' + isi + '</div></div>'; };
+    var t = String(E.v.robFO || '').trim().replace(',', '.'), pv = E.prev.prev, rob = t !== '' && this.angkaOk(t) ? Number(t) : (pv && pv.robFO !== '' && pv.robFO !== undefined ? Number(pv.robFO) : null);
+    if (rob === null || isNaN(rob)) return kotak('info', 'Isi ROB FO untuk melihat perkiraan.');
+    if (!e.trip || !(e.perHari > 0)) return kotak('info', 'Belum ada laporan dengan pemakaian FO wajar dalam 7 hari terakhir, jadi rata-rata pemakaian belum bisa dihitung.');
+    var min = e.minROB === '' || e.minROB === null || e.minROB === undefined ? null : Number(e.minROB), sisa = rob - (min || 0);
+    var dasar = 'Rata-rata ' + fmt.angka(e.perHari, 0) + ' L/hari (' + e.trip + ' trip dalam 7 hari terakhir, ±' + fmt.angka(e.perTrip, 0) + ' L/trip). ' +
+      (min === null ? 'Batas minimum ROB belum diatur di Master Kapal, jadi dihitung sampai ROB habis.' : 'Batas minimum ROB ' + fmt.angka(min) + ' L (Master Kapal).');
+    if (sisa <= 0) return kotak('bahaya', 'ROB ' + fmt.angka(rob) + ' L sudah mencapai batas minimum. Segera rencanakan pengisian FO.<br><small>' + dasar + '</small>');
+    var hari = sisa / e.perHari, trip = Math.floor(sisa / e.perTrip), tgl = this.tambahHari(E.v.tglTiba || E.v.tglBerangkat || tglKini(), Math.floor(hari));
+    return kotak(hari <= 2 ? 'bahaya' : hari <= 5 ? 'waspada' : 'info', 'Perkiraan harus isi sekitar <b>' + fmt.tgl(tgl) + '</b> (±' + fmt.angka(hari, 1) + ' hari, ±' + trip + ' trip lagi). Sisa di atas batas: <b>' + fmt.angka(sisa) + ' L</b>.' +
+      '<br><small>' + dasar + ' Ini pengingat, bukan bagian data laporan.</small>');
+  },
   angkaOk: function (s) { return /^\d+([.,]\d+)?$/.test(String(s).trim()); },
   /* Pelabuhan sesuai rute kapal (diatur di Master Kapal); bila rute belum diatur, semua pelabuhan ditampilkan */
   opsiPelabuhan: function (kap) {
@@ -63,9 +94,11 @@ var Entri = {
     if (mode === 'baru' && !o.lanjut) { try { simpanan = JSON.parse(sessionStorage.getItem('ptp_entri_' + Sesi.uid) || 'null'); } catch (e) { } }
     var v = {}, awal = r || o.lanjut || simpanan || { idKapal: HST.entry.kapal || Sesi.me.idKapal || kapalRef[0].id, tglBerangkat: tglKini(), tglTiba: tglKini() };
     Object.keys(awal).forEach(function (k) { v[k] = awal[k]; });
+    var nmL = det && det.nearMiss; if (nmL) { v.nm_ada = 'YA'; ['tanggal', 'jam', 'lokasi', 'posisi', 'kategori', 'potensi', 'uraian', 'tindakan'].forEach(function (k) { v['nm_' + k] = nmL[k]; }); }
+    else if (!v.nm_ada) v.nm_ada = 'TIDAK';
     if (mode === 'baru' && !kapalRef.some(function (k) { return k.id === v.idKapal; })) v.idKapal = kapalRef[0].id;
     if (Sesi.me.peran === 'KAPAL' && Sesi.me.idKapal && mode === 'baru') v.idKapal = Sesi.me.idKapal;
-    this.E = { mode: mode, id: r ? r.id : '', r: r, v: v, langkah: 0, maks: (mode !== 'baru' || simpanan) ? 5 : 0, prev: { prev: null, standarFOJam: '', toleransi: Sesi.boot.setelan.TOLERANSI_FO_PERSEN },
+    this.E = { mode: mode, id: r ? r.id : '', r: r, v: v, langkah: 0, maks: (mode !== 'baru' || simpanan) ? this.LANGKAH.length - 1 : 0, prev: { prev: null, standarFOJam: '', toleransi: Sesi.boot.setelan.TOLERANSI_FO_PERSEN },
       galat: {}, banner: '', kotor: false, pulih: !!simpanan, tibaDiubah: !!(r || simpanan || o.lanjut), sibuk: false, selesai: false, segar: false };
     this.rangka(); this.ke(0, true); this.muatPrev();
   },
@@ -90,7 +123,7 @@ var Entri = {
       else if (t.dataset.w === 'kosong') { E.v = { idKapal: E.v.idKapal, tglBerangkat: tglKini(), tglTiba: tglKini() }; E.pulih = false; E.tibaDiubah = false; try { sessionStorage.removeItem('ptp_entri_' + Sesi.uid); } catch (x) { } self.ke(0, true); self.muatPrev(); }
       else if (t.dataset.ke !== undefined) { var i = Number(t.dataset.ke); if (i <= E.maks && i !== E.langkah) self.ke(i); }
       else if (t.dataset.step !== undefined) {
-        var inp = $('[name="' + t.dataset.nama + '"]', E.el), n = Math.max(0, (parseInt(inp.value, 10) || 0) + Number(t.dataset.step)); inp.value = n; E.v[t.dataset.nama] = String(n); E.kotor = true; self.hapusGalat(t.dataset.nama); self.autosimpan();
+        var inp = $('[name="' + t.dataset.nama + '"]', E.el), n = Math.max(0, (parseInt(inp.value, 10) || 0) + Number(t.dataset.step)); inp.value = n; E.v[t.dataset.nama] = String(n); E.kotor = true; self.hapusGalat(t.dataset.nama); self.autosimpan(); self.langsung();
       }
     });
     lapis.addEventListener('input', function (e) { if (e.target.tagName !== 'SELECT') self.ubah(e.target); });
@@ -125,6 +158,7 @@ var Entri = {
     else if (n === 'tglBerangkat') { if (!E.tibaDiubah) E.v.tglTiba = t.value; this.muatPrev(); }
     else if (n === 'tglTiba') E.tibaDiubah = true;
     else if (n === 'unberth') this.muatPrev();
+    else if (n === 'nm_ada') { if (t.value === 'YA' && !E.v.nm_tanggal) E.v.nm_tanggal = E.v.tglTiba || E.v.tglBerangkat; this.autosimpan(); return this.tampil(t.value === 'YA' ? 'nm_tanggal' : null); }
     this.autosimpan(); this.langsung();
   },
   autosimpan: debounce(function () { var E = Entri.E; if (E && E.mode === 'baru' && !E.selesai) { try { sessionStorage.setItem('ptp_entri_' + Sesi.uid, JSON.stringify(Entri.data())); } catch (e) { } } }, 300),
@@ -177,7 +211,7 @@ var Entri = {
 
   /* ---------- pertanyaan (builder) ---------- */
   q: function (nama, label, isi, o) { o = o || {}; return '<div class="q" data-q="' + nama + '"><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib" aria-hidden="true">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '<small class="galat" role="alert" hidden></small></div>'; },
-  fld: function (nama, label, isi, o) { o = o || {}; return '<div class="fld" data-q="' + nama + '"><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib" aria-hidden="true">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '<small class="galat" role="alert" hidden></small></div>'; },
+  fld: function (nama, label, isi, o) { o = o || {}; return '<div class="fld" data-q="' + nama + '"' + (o.lebar ? ' style="grid-column:1/-1"' : '') + '><label for="e_' + nama + '">' + label + (o.wajib ? ' <span class="wajib" aria-hidden="true">*</span>' : '') + '</label>' + isi + (o.bantu ? '<small class="bantu">' + o.bantu + '</small>' : '') + '<small class="galat" role="alert" hidden></small></div>'; },
   /* kelompok pertanyaan: satu kartu berisi beberapa isian (kolom 1/2/3) agar tampil rapi dan tidak berlapis-lapis */
   kelompok: function (judul, sub, isi, kolom) { return '<div class="q-grup"><header><span>' + judul + '</span>' + (sub ? '<small>' + sub + '</small>' : '') + '</header><div class="isi k' + (kolom || 1) + '">' + isi + '</div></div>'; },
   nilai: function (nama) { var x = this.E.v[nama]; return x === undefined || x === null ? '' : x; },
@@ -186,6 +220,8 @@ var Entri = {
     return '<input class="inp" id="e_' + nama + '" name="' + nama + '" type="' + (tipe === 'angka' ? 'text' : tipe) + '"' + (tipe === 'angka' ? ' inputmode="decimal" autocomplete="off"' : ' autocomplete="off"') + (tipe === 'time' ? ' step="60"' : '') + ' value="' + esc(this.nilai(nama)) + '"' + (o.ph ? ' placeholder="' + esc(o.ph) + '"' : '') + '>';
   },
   stepper: function (nama) { return '<div class="stepper"><button type="button" data-step="-1" data-nama="' + nama + '" aria-label="Kurangi">−</button><input class="inp" id="e_' + nama + '" name="' + nama + '" inputmode="numeric" autocomplete="off" value="' + esc(this.nilai(nama)) + '" placeholder="0"><button type="button" data-step="1" data-nama="' + nama + '" aria-label="Tambah">+</button></div>'; },
+  selDaftar: function (nama, daftar, kosongTeks) { var v = String(this.nilai(nama)); return '<select class="inp" id="e_' + nama + '" name="' + nama + '">' + (kosongTeks ? '<option value="">' + esc(kosongTeks) + '</option>' : '') + daftar.map(function (x) { var val = typeof x === 'string' ? x : x[0], lbl = typeof x === 'string' ? x : x[1]; return '<option value="' + esc(val) + '"' + (val === v ? ' selected' : '') + '>' + esc(lbl) + '</option>'; }).join('') + '</select>'; },
+  area: function (nama, ph, maks) { return '<textarea class="inp" id="e_' + nama + '" name="' + nama + '" maxlength="' + maks + '" placeholder="' + esc(ph) + '">' + esc(this.nilai(nama)) + '</textarea>'; },
   selMaster: function (nama, jenis, kosongTeks) { var v = String(this.nilai(nama)); return '<select class="inp" id="e_' + nama + '" name="' + nama + '"><option value="">' + esc(kosongTeks) + '</option>' + ref(jenis).map(function (x) { return '<option value="' + esc(x.nama) + '"' + (x.nama === v ? ' selected' : '') + '>' + esc(x.nama) + '</option>'; }).join('') + '</select>'; },
 
   /* ---------- isi tiap langkah ---------- */
@@ -223,8 +259,13 @@ var Entri = {
           this.fld('laut', 'Sea (kondisi laut)', this.selMaster('laut', 'laut', 'Pilih kondisi laut')) + this.fld('cuaca', 'Weather (cuaca)', this.selMaster('cuaca', 'cuaca', 'Pilih cuaca')), 3);
     },
     function () {                                                       // 3 · Muatan
-      return this.kelompok('Muatan', 'isi 0 bila tidak ada',
-        this.fld('pnp', 'Jumlah penumpang', this.stepper('pnp'), { wajib: true }) + this.fld('kend', 'Jumlah kendaraan', this.stepper('kend'), { wajib: true }), 1);
+      var self = this, E = this.E, gs = this.gol(), d = this.data(), adaGol = this.GOL_KUNCI.some(function (k) { return d[k] !== ''; });
+      var lama = E.mode !== 'baru' && !adaGol && String(this.nilai('kend')) !== '';
+      return this.kelompok('Penumpang', 'isi 0 bila tidak ada', this.fld('pnp', 'Jumlah penumpang', this.stepper('pnp'), { wajib: true }), 1) +
+        (lama ? '<div class="peringatan info">' + ikon('info') + '<span>Laporan ini dibuat sebelum ada rincian golongan (total tercatat: <b>' + fmt.angka(this.nilai('kend')) + ' kendaraan</b>). Bila rincian diisi, total diganti jumlah rincian.</span></div>' : '') +
+        '<div class="q-grup"><header><span>Kendaraan per golongan</span><small id="totKend">Total: ' + fmt.angka(adaGol ? this.totalKend(d) : lama ? this.nilai('kend') : 0) + ' kendaraan</small></header><div class="isi k2 gol-grid">' +
+        gs.map(function (x) { return self.fld(x.k, '<span class="gol-kode">Gol ' + esc(x.kode) + '</span>' + (x.ket ? ' <span class="gol-ket">' + esc(x.ket) + '</span>' : ''), self.stepper(x.k)); }).join('') +
+        '</div></div><p class="bantu-langkah">Kosongkan atau isi 0 untuk golongan yang tidak ada. Total kendaraan dihitung otomatis.</p>';
     },
     function () {                                                       // 4 · BBM
       var self = this, p = this.E.prev.prev;
@@ -232,12 +273,39 @@ var Entri = {
         var kx = x.toLowerCase(), sebelum = p && p['rob' + x] !== '' && p['rob' + x] !== undefined ? 'Laporan sebelumnya: <b>' + fmt.angka(p['rob' + x]) + ' L</b>' : 'Belum ada laporan sebelumnya';
         return '<div class="q-grup ' + kelas + '"><header><span>' + nama + '</span><small>' + sebelum + '</small></header><div class="isi">' +
           self.fld('rob' + x, 'ROB ' + x + ' (L)', self.inp('rob' + x, 'angka'), { wajib: x !== 'LO' }) + self.fld(kx + 'Rec', x + ' REC (L)', self.inp(kx + 'Rec', 'angka', { ph: '0' })) + self.fld(kx + 'Trans', x + ' TRANS (L)', self.inp(kx + 'Trans', 'angka', { ph: '0' })) +
-          '<div class="kons" id="kons_' + x + '" style="grid-column:1/-1"></div>' + (x === 'FO' ? '<div id="anomFO" style="grid-column:1/-1"></div>' : '') + '</div></div>';
+          '<div class="kons" id="kons_' + x + '" style="grid-column:1/-1"></div>' + (x === 'FO' ? '<div id="anomFO" style="grid-column:1/-1"></div><div id="estFO" style="grid-column:1/-1"></div>' : '') + '</div></div>';
       };
       return '<div class="peringatan info">' + ikon('info') + '<span>ROB = sisa di kapal saat tiba. REC = penerimaan, TRANS = pemindahan keluar. Pemakaian (CONS) dihitung otomatis dari laporan sebelumnya.</span></div>' +
         grup('FO', 'Bahan Bakar (FO)', 'fo') + grup('FW', 'Air Tawar (FW)', 'fw') + grup('LO', 'Pelumas (LO)', 'lo');
     },
-    function () {                                                       // 5 · Tinjau
+    function () {                                                       // 5 · Near Miss
+      var E = this.E, w = E.prev.nearMiss, kap = this.kapalDipilih() || {}, d = this.data(), ada = d.nm_ada === 'YA', html = '';
+      if (w) {
+        var kurang = w.jumlah < w.min;
+        html += '<div class="peringatan ' + (kurang ? 'waspada' : 'sukses') + '">' + ikon(kurang ? 'alert' : 'checkc') + '<span>Minggu ini (' + fmt.tgl(w.mulai) + ' – ' + fmt.tgl(w.akhir) + '): KMP. ' + esc(kap.nama || '') +
+          ' sudah mengirim <b>' + w.jumlah + '</b> laporan Near Miss. ' + (kurang ? 'Wajib minimal ' + w.min + ' laporan per minggu. Laporkan kejadian hampir celaka yang ditemui kru.' : 'Target mingguan sudah terpenuhi.') + '</span></div>';
+      }
+      if (E.mode === 'koreksi') {
+        return html + this.kelompok('Near Miss laporan ini', '', ada ? '<dl class="dl"><div><dt>Waktu</dt><dd>' + fmt.tgl(d.nm_tanggal) + ' ' + esc(d.nm_jam) + '</dd></div><div><dt>Kategori</dt><dd>' + esc(d.nm_kategori) + ' · potensi ' + esc(d.nm_potensi) + '</dd></div><div><dt>Uraian</dt><dd>' + esc(d.nm_uraian) + '</dd></div></dl>'
+          : '<p style="margin:0">Tidak ada Near Miss pada laporan ini.</p>', 1) + '<div class="peringatan info">' + ikon('info') + '<span>Near Miss tidak diubah lewat koreksi laporan.</span></div>';
+      }
+      html += this.kelompok('Near Miss perjalanan ini', 'kejadian yang hampir menimbulkan kecelakaan',
+        this.fld('nm_ada', 'Ada kejadian Near Miss?', this.selDaftar('nm_ada', [['TIDAK', 'Tidak ada'], ['YA', 'Ada, laporkan sekarang']], ''), { bantu: 'Contoh: hampir tubrukan, kendaraan hampir tergelincir saat bongkar muat, tali tambat hampir putus, penumpang hampir jatuh.' }), 1);
+      if (ada) {
+        html += this.kelompok('Waktu &amp; tempat', '',
+          this.fld('nm_tanggal', 'Tanggal kejadian', this.inp('nm_tanggal', 'date'), { wajib: true }) + this.fld('nm_jam', 'Jam kejadian', this.inp('nm_jam', 'time'), { wajib: true }) +
+          this.fld('nm_lokasi', 'Lokasi', this.selDaftar('nm_lokasi', this.konst('nmLokasi', []), 'Pilih lokasi'), { wajib: true }) +
+          this.fld('nm_posisi', 'Posisi / tempat', this.inp('nm_posisi', 'text', { ph: '03°26\' S 128°20\' E atau Dermaga II' }), { bantu: 'Koordinat atau nama tempat (opsional).' }), 2) +
+          this.kelompok('Kejadian', '',
+          this.fld('nm_kategori', 'Kategori', this.selDaftar('nm_kategori', this.konst('nmKategori', []), 'Pilih kategori'), { wajib: true }) +
+          this.fld('nm_potensi', 'Tingkat potensi bahaya', this.selDaftar('nm_potensi', this.konst('nmPotensi', ['Rendah', 'Sedang', 'Tinggi']), 'Pilih tingkat'), { wajib: true }) +
+          this.fld('nm_uraian', 'Uraian kejadian', this.area('nm_uraian', 'Apa yang terjadi, siapa/apa yang terlibat, kondisi saat itu', 2000), { wajib: true, lebar: true }) +
+          this.fld('nm_tindakan', 'Tindakan yang diambil', this.area('nm_tindakan', 'Tindakan segera dan pencegahan agar tidak terulang', 1000), { wajib: true, lebar: true }), 2) +
+          '<div class="peringatan info">' + ikon('send') + '<span>Laporan Near Miss ikut terkirim bersama laporan ini dan diteruskan ke FleetIQ.</span></div>';
+      }
+      return html;
+    },
+    function () {                                                       // 6 · Tinjau
       var E = this.E, c = this.hitung(), h = c.h, d = c.d, kap = c.kap, sel = Rumus.selisih(h.foCons, h.engine, c.std), md = this.masaDepan(d, kap), anomali = h.statusFO === 'ANOMALI';
       var cell = function (label, nilai, satuan, lebar) { return '<div class="sel' + (lebar ? ' lebar' : '') + '"><small>' + label + '</small><b>' + nilai + (satuan ? ' <small>' + satuan + '</small>' : '') + '</b></div>'; };
       var w = h.peringatan.filter(function (x) { return x.indexOf('ANOMALI:') !== 0; }); if (md) w.unshift(md.pesan);
@@ -245,6 +313,7 @@ var Entri = {
         '<small>Berangkat ' + fmt.tgl(d.tglBerangkat) + ' · unberth ' + esc(d.unberth || '-') + ' → tiba ' + fmt.tgl(d.tglTiba) + ' · ARR ' + esc(d.jamTiba || '-') + ' · berth ' + esc(d.berth || '-') + '</small></div>' +
         '<div class="tinjau-grid">' + cell('Sailing (UNBERTH → ARR TIME)', fmt.durasi(h.sailing), 'jam') + cell('Standby', fmt.durasi(h.standby), 'jam') + cell('Engine', fmt.durasi(h.engine), 'jam') + cell('Jarak', fmt.angka(h.jarak, 1), 'NM') +
         cell('FO CONS', fmt.angka(h.foCons, 0), 'L') + cell('FO / Jam', fmt.angka(h.foJam, 1), 'L') + cell('FW CONS', fmt.angka(h.fwCons, 0), 'L') + cell('LO CONS', fmt.angka(h.loCons, 0), 'L') +
+        cell('Kendaraan', fmt.angka(d.kend === '' ? 0 : d.kend), 'unit') + cell('Near Miss', d.nm_ada === 'YA' ? esc(d.nm_kategori || 'Ada') : 'Tidak ada', '', true) +
         '<div class="sel lebar"><small>Status FO' + (c.std ? ' · standar ' + fmt.angka(c.std, 1) + ' L/jam' : '') + '</small><b>' + pilFO(h.statusFO) + (sel ? ' <span class="' + (sel.liter > 0 ? 'teks-bahaya' : 'teks-sukses') + '" style="font-size:14px">' + (sel.liter > 0 ? '+' : '') + fmt.angka(sel.liter, 0) + ' L (' + (sel.perJam > 0 ? '+' : '') + fmt.angka(sel.perJam, 1) + ' L/jam vs standar)</span>' : '') + '</b></div></div>' +
         (anomali ? '<div class="peringatan anomali">' + ikon('alert') + '<div><b>ANOMALI</b> — ' + esc(h.alasanAnomali) + '<br>Pastikan angka sesuai kondisi aktual, lalu jelaskan penyebabnya di <b>Remarks</b> (wajib).</div></div>' : '') +
         (w.length ? '<div class="peringatan waspada">' + ikon('alert') + '<div><b>Peringatan</b><ul>' + w.map(function (x) { return '<li>' + esc(x) + '</li>'; }).join('') + '</ul></div></div>' : '') +
@@ -274,7 +343,8 @@ var Entri = {
   /* pembaruan hitung otomatis di langkah yang sedang tampil */
   langsung: function () {
     var E = this.E; if (!E || E.selesai) return;
-    if (E.langkah === 1) {
+    if (E.langkah === 3) { var tk = $('#totKend', E.el); if (tk) { var dk = this.data(); tk.textContent = 'Total: ' + fmt.angka(dk.kend === '' ? 0 : dk.kend) + ' kendaraan'; } }
+    else if (E.langkah === 1) {
       var c = this.hitung(), h = c.h, el = $('#hintWaktu', E.el); if (!el) return;
       var md = this.masaDepan(c.d, c.kap);
       var adaS = h.sailing !== '' && h.sailing !== null;
@@ -287,8 +357,9 @@ var Entri = {
         var k = $('#kons_' + x[0], E.el), p = E.prev.prev; if (!k) return;
         k.innerHTML = x[1] !== '' && x[1] !== null ? '<span class="sebelumnya">Pemakaian ' + x[0] + ' (CONS): <b>' + fmt.angka(x[1], 0) + ' L</b></span>' : '<span class="sebelumnya">' + (p ? 'Pemakaian dihitung setelah ROB terisi.' : 'Pemakaian belum dapat dihitung (belum ada laporan sebelumnya).') + '</span>';
       });
+      var ef = $('#estFO', E.el); if (ef) ef.innerHTML = this.estimasiFO();
       var a = $('#anomFO', E.el); if (a) a.innerHTML = h2.statusFO === 'ANOMALI' ? '<div class="peringatan anomali">' + ikon('alert') + '<span><b>ANOMALI:</b> ' + esc(h2.alasanAnomali) + ' Periksa kembali angka ROB / REC / TRANS.</span></div>' : h2.statusFO === 'BOROS' ? '<div class="peringatan waspada">' + ikon('alert') + '<span>' + esc(h2.peringatan.filter(function (x) { return x.indexOf('FO/jam') === 0; })[0] || 'FO/jam di atas standar kapal.') + '</span></div>' : '';
-    } else if (E.langkah === 5 && !E.menggambar) {
+    } else if (E.langkah === this.LANGKAH.length - 1 && !E.menggambar) {
       E.menggambar = true; var yg = document.activeElement, fokus = yg && yg.name === 'remarks'; this.tampilTinjauUlang(fokus); E.menggambar = false;
     }
   },
@@ -297,7 +368,7 @@ var Entri = {
     var rm = $('[name=remarks]', b), nilai = rm ? rm.value : '';
     if (this._hashTinjau === hashData([this.data(), E.prev.prev && E.prev.prev.id, E.galat])) return;
     var scroll = b.scrollTop; this._hashTinjau = hashData([this.data(), E.prev.prev && E.prev.prev.id, E.galat]);
-    E.v.remarks = nilai || E.v.remarks; b.innerHTML = '<div class="w-judul-langkah"><b>' + esc(this.LANGKAH[5].judul) + '</b><span>' + esc(this.LANGKAH[5].sub) + '</span></div>' + (E.banner ? '<div class="peringatan bahaya">' + ikon('xc') + '<span>' + esc(E.banner) + '</span></div>' : '') + this.hal[5].call(this);
+    var T = this.LANGKAH.length - 1; E.v.remarks = nilai || E.v.remarks; b.innerHTML = '<div class="w-judul-langkah"><b>' + esc(this.LANGKAH[T].judul) + '</b><span>' + esc(this.LANGKAH[T].sub) + '</span></div>' + (E.banner ? '<div class="peringatan bahaya">' + ikon('xc') + '<span>' + esc(E.banner) + '</span></div>' : '') + this.hal[T].call(this);
     Object.keys(E.galat).forEach(function (k) { Entri.setGalat(k, E.galat[k]); }); b.scrollTop = scroll;
     if (fokus) { var r2 = $('[name=remarks]', b); if (r2) { r2.focus({ preventScroll: true }); try { r2.setSelectionRange(r2.value.length, r2.value.length); } catch (e) { } } }
   },
@@ -319,7 +390,13 @@ var Entri = {
     var E = this.E, d = this.data(), g = {}, L = this.LANGKAH[i], kap = this.kapalDipilih(), self = this, o = this.opsiPelabuhan(kap);
     this.WAJIB.forEach(function (w) { if (L.f.indexOf(w[0]) > -1 && d[w[0]] === '') g[w[0]] = w[1] + ' wajib diisi.'; });
     this.ANGKA.forEach(function (k) { if (L.f.indexOf(k) > -1 && d[k] !== '' && !self.angkaOk(d[k])) g[k] = 'Isi angka (≥ 0), mis. 125 atau 6.5.'; });
-    ['pnp', 'kend'].forEach(function (k) { if (L.f.indexOf(k) > -1 && d[k] !== '' && !g[k] && !/^\d+$/.test(d[k])) g[k] = 'Harus bilangan bulat.'; });
+    ['pnp', 'kend'].concat(this.GOL_KUNCI).forEach(function (k) { if (L.f.indexOf(k) > -1 && d[k] !== '' && !g[k] && !/^\d+$/.test(d[k])) g[k] = 'Harus bilangan bulat.'; });
+    if (L.f.indexOf('nm_ada') > -1 && d.nm_ada === 'YA' && E.mode !== 'koreksi') {
+      [['nm_tanggal', 'Tanggal kejadian'], ['nm_jam', 'Jam kejadian'], ['nm_lokasi', 'Lokasi'], ['nm_kategori', 'Kategori'], ['nm_potensi', 'Tingkat potensi']].forEach(function (w) { if (!d[w[0]]) g[w[0]] = w[1] + ' wajib diisi.'; });
+      if (d.nm_uraian.length < 10) g.nm_uraian = 'Ceritakan kejadiannya (minimal 10 karakter).';
+      if (d.nm_tindakan.length < 5) g.nm_tindakan = 'Tuliskan tindakan yang diambil.';
+      if (d.nm_tanggal && d.nm_tanggal > tglKini() && !g.nm_tanggal) g.nm_tanggal = 'Tanggal kejadian belum terjadi.';
+    }
     if (i === 0) {
       var nama = o.daftar.map(function (p) { return String(p.nama).toUpperCase(); });
       ['pelBerangkat', 'pelTiba'].forEach(function (k) { if (d[k] && !g[k] && nama.indexOf(d[k].toUpperCase()) < 0) g[k] = 'Pilih pelabuhan dari daftar' + (o.dariRute ? ' rute kapal' : '') + '.'; });
@@ -350,7 +427,8 @@ var Entri = {
     E.banner = '';
     var jalan = function (alasan) {
       var aksi = E.mode === 'koreksi' ? 'laporan.koreksi' : 'laporan.simpan';
-      var payload = E.mode === 'koreksi' ? { id: E.id, data: d, alasan: alasan } : { id: E.id || undefined, kirim: kirim, data: d };
+      var dk = Object.assign({}, d); self.NM_F.forEach(function (k) { delete dk[k]; }); if (E.mode !== 'koreksi') dk.nearMiss = self.nmData(d);
+      var payload = E.mode === 'koreksi' ? { id: E.id, data: dk, alasan: alasan } : { id: E.id || undefined, kirim: kirim, data: dk };
       var berikut = { idKapal: d.idKapal, tglBerangkat: d.tglTiba || d.tglBerangkat, unberth: '23:59', kecuali: '' };
       E.sibuk = true;
       return sibuk(btn, T(aksi, payload, { sesudah: kirim && E.mode !== 'koreksi' ? [['laporan.prev', berikut]] : null })).then(function (res) {
@@ -403,7 +481,7 @@ Router.daftar('entry', {
       var html = '<div class="kepala"><div><h1>Entry Data</h1><p>Isi laporan setelah kapal <b>tiba</b> di pelabuhan tujuan — gunakan data aktual, bukan estimasi.</p></div><div class="aksi"><button class="btn primer" type="button" data-aksi="baru">' + ikon('plus', 'k') + 'Laporan baru</button></div></div>';
       html += '<div class="grid g-2"><section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('edit') + 'Cara mengisi</h2></div><div class="ki"><ol style="margin:0;padding-left:20px;display:grid;gap:8px;color:var(--teks-2)">' +
         '<li><b style="color:var(--teks)">Rute</b> — pilih kapal, pelabuhan tolak dan tujuan (mengikuti rute kapal).</li><li><b style="color:var(--teks)">Waktu</b> — SBE, Unberth, Arr Time, Berth, FWE.</li><li><b style="color:var(--teks)">Navigasi &amp; cuaca</b> — course, speed, wind, laut, cuaca.</li>' +
-        '<li><b style="color:var(--teks)">Muatan</b> — penumpang dan kendaraan.</li><li><b style="color:var(--teks)">BBM</b> — ROB, REC, TRANS untuk FO, FW, LO.</li><li><b style="color:var(--teks)">Tinjau</b> — periksa hasil hitung otomatis lalu kirim.</li></ol></div></section>' +
+        '<li><b style="color:var(--teks)">Muatan</b> — penumpang dan kendaraan per golongan.</li><li><b style="color:var(--teks)">BBM</b> — ROB, REC, TRANS untuk FO, FW, LO, plus estimasi pengisian FO berikutnya.</li><li><b style="color:var(--teks)">Keselamatan</b> — laporan Near Miss (minimal 1 per minggu).</li><li><b style="color:var(--teks)">Tinjau</b> — periksa hasil hitung otomatis lalu kirim.</li></ol></div></section>' +
         '<section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('file') + 'Draft saya</h2><span class="sub-sel">' + draft.length + ' draft</span></div>' +
         (draft.length ? '<div class="daftar-terbaru">' + draft.map(function (r) { return '<button type="button" class="item-terbaru" data-draft="' + esc(r.id) + '"><span class="ubin">' + ikon('pencil') + '</span><span class="isi"><b>KMP. ' + esc(r.namaKapal) + '</b><small>' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + ' · ' + fmt.tgl(r.tglBerangkat) + '</small></span><span class="status"><span class="teks-info">Lanjutkan</span></span></button>'; }).join('') + '</div>'
           : kosong('Tidak ada draft', 'Draft yang Anda simpan muncul di sini.')) + '</section></div>';
