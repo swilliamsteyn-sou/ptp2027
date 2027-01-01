@@ -1,11 +1,12 @@
 /* Disalin otomatis dari backend/Rumus.gs oleh alat/bangun.js — jangan diedit di sini. */
 /**
- * Rumus.gs — Rumus turunan laporan Port to Port (revisi v1.2.0). Murni (tanpa API Google) dan identik
+ * Rumus.gs — Rumus turunan laporan Port to Port (revisi v1.5.0). Murni (tanpa API Google) dan identik
  * dengan frontend js/rumus.js, sehingga ringkasan otomatis di form sama dengan yang disimpan server.
  *
  *   Sailing  = ARR TIME − UNBERTH            (jam lepas sampai jam tiba)
  *   Standby  = (UNBERTH − SBE) + (BERTH/FWE − ARR TIME)   (FWE dipakai bila terisi, selain itu BERTH)
  *   Engine   = (FWE atau BERTH) − (SBE atau UNBERTH)      (= Sailing + Standby)
+ *              v1.5.0: bila FWE dan BERTH sama-sama kosong, akhir mesin = ARR TIME, sehingga FO/jam tetap dapat dihitung.
  *   Jarak NM = SPEED × Sailing (jam)
  *   FO CONS  = (ROB FO sebelumnya − ROB FO sekarang) + FO REC − FO TRANS   (sama untuk FW & LO)
  *   FO/Jam   = FO CONS ÷ Engine (jam) · FO/NM = FO CONS ÷ Jarak
@@ -43,7 +44,7 @@ var Rumus = (function () {
     var sbe = titik(r.tglBerangkat, r.sbe), unb = titik(r.tglBerangkat, r.unberth);
     var berth = titik(r.tglTiba, r.berth), fwe = titik(r.tglTiba, r.fwe);
     var arr = titik(r.tglTiba, kosong(r.jamTiba) ? r.berth : r.jamTiba);   // ARR TIME (bila kosong = jam sandar)
-    var akhir = fwe !== null ? fwe : berth;                                  // FWE bila terisi, selain itu BERTH
+    var akhir = fwe !== null ? fwe : berth !== null ? berth : arr;           // FWE bila terisi, lalu BERTH, lalu ARR TIME
     var standby = null, sailing = null, engine = null, w = [];
     if (unb !== null && arr !== null) sailing = arr - unb;
     if (unb !== null) {

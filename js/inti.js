@@ -46,7 +46,7 @@ var Muat = { n: 0, t: null,
 /* ---------------- klien API ---------------- */
 var BACA = {};
 function aksiBaca(daftar) { daftar.split(/\s+/).forEach(function (a) { if (a) BACA[a] = 1; }); }
-aksiBaca('auth.boot akses.get dash.data monitor.data laporan.list laporan.get laporan.prev laporan.terakhir laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai auth.opsidaftar profil.foto fleetiq.status');
+aksiBaca('auth.boot akses.get dash.data monitor.data laporan.list laporan.get laporan.prev laporan.terakhir near.list laporan.ekspor master.list user.list audit.list notif.inapp notif.setelan notif.antrian setelan.get crm.list crm.interaksi blast.list blast.pratinjau migrasi.pindai auth.opsidaftar profil.foto fleetiq.status');
 function ApiError(code, message, fields) { this.code = code || 'SERVER'; this.message = message || 'Terjadi kesalahan.'; this.fields = fields || null; }
 ApiError.prototype = Object.create(Error.prototype);
 

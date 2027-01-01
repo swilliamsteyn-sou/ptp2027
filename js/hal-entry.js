@@ -12,7 +12,6 @@ var Entri = {
     { judul: 'Navigasi & Cuaca', sub: 'Kondisi pelayaran.', ik: 'navigation', f: ['course', 'speed', 'windArah', 'windKec', 'laut', 'cuaca'] },
     { judul: 'Muatan', sub: 'Jumlah penumpang dan kendaraan per golongan yang diangkut.', ik: 'people', f: ['pnp', 'kend', 'gI', 'gII', 'gIII', 'gIVA', 'gIVB', 'gVA', 'gVB', 'gVIA', 'gVIB', 'gVII', 'gVIII', 'gIX'] },
     { judul: 'BBM, Air Tawar & Pelumas', sub: 'Isi ROB (sisa di kapal) setelah kapal tiba.', ik: 'fuel', f: ['robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans'] },
-    { judul: 'Keselamatan (Near Miss)', sub: 'Laporkan kejadian hampir celaka. Setiap kapal wajib minimal 1 laporan Near Miss per minggu.', ik: 'shield', f: ['nm_ada', 'nm_tanggal', 'nm_jam', 'nm_lokasi', 'nm_posisi', 'nm_kategori', 'nm_potensi', 'nm_uraian', 'nm_tindakan'] },
     { judul: 'Tinjau & Kirim', sub: 'Periksa hasil hitung otomatis sebelum mengirim.', ik: 'checkc', f: ['remarks'] }
   ],
   WAJIB: [['idKapal', 'Kapal'], ['tglBerangkat', 'Tanggal berangkat'], ['pelBerangkat', 'Pelabuhan tolak'], ['pelTiba', 'Pelabuhan tujuan'], ['sbe', 'SBE'], ['unberth', 'Unberth'], ['tglTiba', 'Tanggal tiba'], ['jamTiba', 'Jam tiba (ARR TIME)'], ['berth', 'Berth'],
@@ -20,6 +19,8 @@ var Entri = {
   ANGKA: ['speed', 'pnp', 'kend', 'robFO', 'foRec', 'foTrans', 'robFW', 'fwRec', 'fwTrans', 'robLO', 'loRec', 'loTrans', 'gI', 'gII', 'gIII', 'gIVA', 'gIVB', 'gVA', 'gVB', 'gVIA', 'gVIB', 'gVII', 'gVIII', 'gIX'],
   /* v1.4.0: kolom yang baru diwajibkan. Pada koreksi laporan lama, kolom yang memang kosong sejak awal tidak dipaksa diisi. */
   WAJIB_BARU: ['sbe', 'course', 'windArah', 'windKec', 'laut', 'cuaca'],
+  /* v1.5.0: BERTH boleh kosong bila diinput Admin/Super Admin (Engine memakai ARR TIME). Akun Kapal wajib mengisi semua jam. */
+  berthOpsional: function () { return Sesi.me.peran !== 'KAPAL'; },
   ARAH_ANGIN: [['N', 'N — Utara'], ['NE', 'NE — Timur Laut'], ['E', 'E — Timur'], ['SE', 'SE — Tenggara'], ['S', 'S — Selatan'], ['SW', 'SW — Barat Daya'], ['W', 'W — Barat'], ['NW', 'NW — Barat Laut']],
   /* Wind disimpan gabungan (W-10) tetapi diisi terpisah: arah + kecepatan */
   pisahWind: function (s) { var m = /^\s*(NE|NW|SE|SW|N|E|S|W)?\s*-?\s*(\d{1,3}(?:[.,]\d)?)?\s*$/i.exec(String(s === null || s === undefined ? '' : s)); return m ? { arah: (m[1] || '').toUpperCase(), kec: (m[2] || '').replace(',', '.') } : null; },
@@ -31,7 +32,6 @@ var Entri = {
     return 'Format Speed harus 0.0 (satu angka di belakang titik). ' + (isFinite(n) && n >= 0 && n < 99.95 ? 'Ubah "' + s + '" menjadi ' + (Math.round(n * 10 + 1e-6) / 10).toFixed(1) + '.' : 'Contoh: 6.5 atau 10.0.');
   },
   GOL_KUNCI: ['gI', 'gII', 'gIII', 'gIVA', 'gIVB', 'gVA', 'gVB', 'gVIA', 'gVIB', 'gVII', 'gVIII', 'gIX'],
-  NM_F: ['nm_ada', 'nm_tanggal', 'nm_jam', 'nm_lokasi', 'nm_posisi', 'nm_kategori', 'nm_potensi', 'nm_uraian', 'nm_tindakan'],
   /* v1.3.0: golongan kendaraan & pilihan Near Miss dikirim server lewat auth.boot (konst); cadangan bila belum ada */
   gol: function () { var k = Sesi.boot.konst; return (k && k.golongan) || this.GOL_KUNCI.map(function (x) { return { k: x, kode: x.slice(1), ket: '' }; }); },
   konst: function (n, cad) { var k = Sesi.boot.konst; return (k && k[n]) || cad; },
@@ -40,16 +40,12 @@ var Entri = {
   langkahDari: function (nama) { for (var i = 0; i < this.LANGKAH.length; i++) if (this.LANGKAH[i].f.indexOf(nama) > -1) return i; return 0; },
   kapalDipilih: function () { var id = this.E && this.E.v.idKapal; return ref('kapal').filter(function (k) { return k.id === id; })[0] || null; },
   data: function () {
-    var o = {}, v = this.E.v; this.FIELDS.concat(this.GOL_KUNCI, this.NM_F).forEach(function (k) { var x = v[k]; o[k] = x === undefined || x === null ? '' : String(x).trim(); });
+    var o = {}, v = this.E.v; this.FIELDS.concat(this.GOL_KUNCI).forEach(function (k) { var x = v[k]; o[k] = x === undefined || x === null ? '' : String(x).trim(); });
     if (this.GOL_KUNCI.some(function (k) { return o[k] !== ''; })) o.kend = String(this.totalKend(o));
     o.windArah = String(v.windArah || '').trim(); o.windKec = String(v.windKec || '').trim(); o.wind = this.gabungWind(v);
     return o;
   },
   totalKend: function (o) { return this.GOL_KUNCI.reduce(function (s, k) { return s + (parseInt(o[k], 10) || 0); }, 0); },
-  nmData: function (d) {
-    if (d.nm_ada !== 'YA') return { ada: false };
-    return { ada: true, tanggal: d.nm_tanggal, jam: d.nm_jam, lokasi: d.nm_lokasi, posisi: d.nm_posisi, kategori: d.nm_kategori, potensi: d.nm_potensi, uraian: d.nm_uraian, tindakan: d.nm_tindakan };
-  },
   tambahHari: function (tgl, n) { var d = new Date(tgl + 'T00:00:00Z'); if (isNaN(d)) return tgl; d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); },
   /* Kartu estimasi pengisian FO berikutnya: ROB (yang diketik, atau laporan sebelumnya) − batas minimum, dibagi rata-rata pemakaian 7 hari terakhir. Pengingat saja, tidak disimpan. */
   estimasiFO: function () {
@@ -107,8 +103,6 @@ var Entri = {
     if (mode === 'baru' && !o.lanjut) { try { simpanan = JSON.parse(sessionStorage.getItem('ptp_entri_' + Sesi.uid) || 'null'); } catch (e) { } }
     var v = {}, awal = r || o.lanjut || simpanan || { idKapal: HST.entry.kapal || Sesi.me.idKapal || kapalRef[0].id, tglBerangkat: tglKini(), tglTiba: tglKini() };
     Object.keys(awal).forEach(function (k) { v[k] = awal[k]; });
-    var nmL = det && det.nearMiss; if (nmL) { v.nm_ada = 'YA'; ['tanggal', 'jam', 'lokasi', 'posisi', 'kategori', 'potensi', 'uraian', 'tindakan'].forEach(function (k) { v['nm_' + k] = nmL[k]; }); }
-    else if (!v.nm_ada) v.nm_ada = 'TIDAK';
     var pw = this.pisahWind(v.wind); v.windArah = pw ? pw.arah : ''; v.windKec = pw ? pw.kec : ''; v.windAsli = pw ? '' : String(v.wind);
     if (r && v.speed !== '' && v.speed !== undefined && isFinite(v.speed)) v.speed = fmt.speed(v.speed);
     if (mode === 'baru' && !kapalRef.some(function (k) { return k.id === v.idKapal; })) v.idKapal = kapalRef[0].id;
@@ -180,7 +174,6 @@ var Entri = {
     else if (n === 'tglBerangkat') { if (!E.tibaDiubah) E.v.tglTiba = t.value; this.muatPrev(); }
     else if (n === 'tglTiba') E.tibaDiubah = true;
     else if (n === 'unberth') this.muatPrev();
-    else if (n === 'nm_ada') { if (t.value === 'YA' && !E.v.nm_tanggal) E.v.nm_tanggal = E.v.tglTiba || E.v.tglBerangkat; this.autosimpan(); return this.tampil(t.value === 'YA' ? 'nm_tanggal' : null); }
     this.autosimpan(); this.langsung();
   },
   autosimpan: debounce(function () { var E = Entri.E; if (E && E.mode === 'baru' && !E.selesai) { try { sessionStorage.setItem('ptp_entri_' + Sesi.uid, JSON.stringify(Entri.data())); } catch (e) { } } }, 300),
@@ -271,7 +264,7 @@ var Entri = {
         this.kelompok('Kedatangan', esc(E.v.pelTiba || 'Pelabuhan tujuan'),
           this.fld('tglTiba', 'Tanggal tiba', this.inp('tglTiba', 'date'), { wajib: true, bantu: 'ARR DATE' }) +
           this.fld('jamTiba', 'Jam tiba', this.inp('jamTiba', 'time'), { wajib: true, bantu: 'ARR TIME' }) +
-          this.fld('berth', 'Berth', this.inp('berth', 'time'), { wajib: true, bantu: 'Jam sandar.' }) +
+          this.fld('berth', 'Berth', this.inp('berth', 'time'), { wajib: !this.berthOpsional(), bantu: this.berthOpsional() ? 'Jam sandar. Bila kosong, FO/Jam dihitung sampai ARR TIME.' : 'Jam sandar.' }) +
           this.fld('fwe', 'FWE', this.inp('fwe', 'time'), { bantu: 'Kosongkan bila mesin tidak dimatikan / tetap standby.' }), 2) +
         '<div class="peringatan info" id="hintWaktu" style="display:none"></div>';
     },
@@ -303,34 +296,7 @@ var Entri = {
       return '<div class="peringatan info">' + ikon('info') + '<span>ROB = sisa di kapal saat tiba. REC = penerimaan, TRANS = pemindahan keluar. Pemakaian (CONS) dihitung otomatis dari laporan sebelumnya.</span></div>' +
         grup('FO', 'Bahan Bakar (FO)', 'fo') + grup('FW', 'Air Tawar (FW)', 'fw') + grup('LO', 'Pelumas (LO)', 'lo');
     },
-    function () {                                                       // 5 · Near Miss
-      var E = this.E, w = E.prev.nearMiss, kap = this.kapalDipilih() || {}, d = this.data(), ada = d.nm_ada === 'YA', html = '';
-      if (w) {
-        var kurang = w.jumlah < w.min;
-        html += '<div class="peringatan ' + (kurang ? 'waspada' : 'sukses') + '">' + ikon(kurang ? 'alert' : 'checkc') + '<span>Minggu ini (' + fmt.tgl(w.mulai) + ' – ' + fmt.tgl(w.akhir) + '): KMP. ' + esc(kap.nama || '') +
-          ' sudah mengirim <b>' + w.jumlah + '</b> laporan Near Miss. ' + (kurang ? 'Wajib minimal ' + w.min + ' laporan per minggu. Laporkan kejadian hampir celaka yang ditemui kru.' : 'Target mingguan sudah terpenuhi.') + '</span></div>';
-      }
-      if (E.mode === 'koreksi') {
-        return html + this.kelompok('Near Miss laporan ini', '', ada ? '<dl class="dl"><div><dt>Waktu</dt><dd>' + fmt.tgl(d.nm_tanggal) + ' ' + esc(d.nm_jam) + '</dd></div><div><dt>Kategori</dt><dd>' + esc(d.nm_kategori) + ' · potensi ' + esc(d.nm_potensi) + '</dd></div><div><dt>Uraian</dt><dd>' + esc(d.nm_uraian) + '</dd></div></dl>'
-          : '<p style="margin:0">Tidak ada Near Miss pada laporan ini.</p>', 1) + '<div class="peringatan info">' + ikon('info') + '<span>Near Miss tidak diubah lewat koreksi laporan.</span></div>';
-      }
-      html += this.kelompok('Near Miss perjalanan ini', 'kejadian yang hampir menimbulkan kecelakaan',
-        this.fld('nm_ada', 'Ada kejadian Near Miss?', this.selDaftar('nm_ada', [['TIDAK', 'Tidak ada'], ['YA', 'Ada, laporkan sekarang']], ''), { bantu: 'Contoh: hampir tubrukan, kendaraan hampir tergelincir saat bongkar muat, tali tambat hampir putus, penumpang hampir jatuh.' }), 1);
-      if (ada) {
-        html += this.kelompok('Waktu &amp; tempat', '',
-          this.fld('nm_tanggal', 'Tanggal kejadian', this.inp('nm_tanggal', 'date'), { wajib: true }) + this.fld('nm_jam', 'Jam kejadian', this.inp('nm_jam', 'time'), { wajib: true }) +
-          this.fld('nm_lokasi', 'Lokasi', this.selDaftar('nm_lokasi', this.konst('nmLokasi', []), 'Pilih lokasi'), { wajib: true }) +
-          this.fld('nm_posisi', 'Posisi / tempat', this.inp('nm_posisi', 'text', { ph: '03°26\' S 128°20\' E atau Dermaga II' }), { bantu: 'Koordinat atau nama tempat (opsional).' }), 2) +
-          this.kelompok('Kejadian', '',
-          this.fld('nm_kategori', 'Kategori', this.selDaftar('nm_kategori', this.konst('nmKategori', []), 'Pilih kategori'), { wajib: true }) +
-          this.fld('nm_potensi', 'Tingkat potensi bahaya', this.selDaftar('nm_potensi', this.konst('nmPotensi', ['Rendah', 'Sedang', 'Tinggi']), 'Pilih tingkat'), { wajib: true }) +
-          this.fld('nm_uraian', 'Uraian kejadian', this.area('nm_uraian', 'Apa yang terjadi, siapa/apa yang terlibat, kondisi saat itu', 2000), { wajib: true, lebar: true }) +
-          this.fld('nm_tindakan', 'Tindakan yang diambil', this.area('nm_tindakan', 'Tindakan segera dan pencegahan agar tidak terulang', 1000), { wajib: true, lebar: true }), 2) +
-          '<div class="peringatan info">' + ikon('send') + '<span>Laporan Near Miss ikut terkirim bersama laporan ini dan diteruskan ke FleetIQ.</span></div>';
-      }
-      return html;
-    },
-    function () {                                                       // 6 · Tinjau
+    function () {                                                       // 5 · Tinjau
       /* v1.4.0: status FO dan peringatan tidak ditampilkan di sini. Laporan yang butuh penjelasan tetap wajib Remarks (aturan server). */
       var E = this.E, c = this.hitung(), h = c.h, d = c.d, kap = c.kap, perlu = h.statusFO === 'ANOMALI';
       var cell = function (label, nilai, satuan, lebar) { return '<div class="sel' + (lebar ? ' lebar' : '') + '"><small>' + label + '</small><b>' + nilai + (satuan ? ' <small>' + satuan + '</small>' : '') + '</b></div>'; };
@@ -338,8 +304,7 @@ var Entri = {
         '<small>Berangkat ' + fmt.tgl(d.tglBerangkat) + ' · unberth ' + esc(d.unberth || '-') + ' → tiba ' + fmt.tgl(d.tglTiba) + ' · ARR ' + esc(d.jamTiba || '-') + ' · berth ' + esc(d.berth || '-') + '</small></div>' +
         '<div class="tinjau-grid">' + cell('Total Penumpang', fmt.angka(d.pnp === '' ? 0 : d.pnp), 'orang') + cell('Total Kendaraan', fmt.angka(d.kend === '' ? 0 : d.kend), 'unit') +
         cell('Sailing (UNBERTH → ARR TIME)', fmt.durasi(h.sailing), 'jam') + cell('Standby', fmt.durasi(h.standby), 'jam') + cell('Engine', fmt.durasi(h.engine), 'jam') + cell('Jarak', fmt.angka(h.jarak, 1), 'NM') +
-        cell('FO CONS', fmt.angka(h.foCons, 0), 'L') + cell('FO / Jam', fmt.angka(h.foJam, 1), 'L') + cell('FW CONS', fmt.angka(h.fwCons, 0), 'L') + cell('LO CONS', fmt.angka(h.loCons, 0), 'L') +
-        cell('Near Miss', d.nm_ada === 'YA' ? esc(d.nm_kategori || 'Ada') : 'Tidak ada', '', true) + '</div>' +
+        cell('FO CONS', fmt.angka(h.foCons, 0), 'L') + cell('FO / Jam', fmt.angka(h.foJam, 1), 'L') + cell('FW CONS', fmt.angka(h.fwCons, 0), 'L') + cell('LO CONS', fmt.angka(h.loCons, 0), 'L') + '</div>' +
         this.q('remarks', 'Remarks' + (perlu ? ' <span class="wajib">(wajib)</span>' : ''), '<textarea class="inp" id="e_remarks" name="remarks" maxlength="1000" placeholder="' + (perlu ? 'Jelaskan pemakaian BBM perjalanan ini (min. 5 karakter)' : 'Catatan tambahan (opsional)') + '">' + esc(this.nilai('remarks')) + '</textarea>', { bantu: perlu ? 'Wajib diisi: jelaskan pemakaian BBM perjalanan ini, atau periksa kembali angka di langkah BBM.' : '' });
     }
   ],
@@ -410,18 +375,12 @@ var Entri = {
   /* ---------- validasi sisi klien (aturan server tetap berlaku) ---------- */
   cek: function (i) {
     var E = this.E, d = this.data(), g = {}, L = this.LANGKAH[i], kap = this.kapalDipilih(), self = this, o = this.opsiPelabuhan(kap);
-    var bebas = function (k) { return E.mode === 'koreksi' && self.WAJIB_BARU.indexOf(k) > -1 && String(E.asal[k] === undefined || E.asal[k] === null ? '' : E.asal[k]) === ''; };
+    var bebas = function (k) { return (k === 'berth' && self.berthOpsional()) || E.mode === 'koreksi' && self.WAJIB_BARU.indexOf(k) > -1 && String(E.asal[k] === undefined || E.asal[k] === null ? '' : E.asal[k]) === ''; };
     this.WAJIB.forEach(function (w) { if (L.f.indexOf(w[0]) > -1 && d[w[0]] === '' && !bebas(w[0])) g[w[0]] = w[1] + ' wajib diisi.'; });
     if (L.f.indexOf('speed') > -1 && !g.speed && !this.speedTetap()) { var ps = this.pesanSpeed(d.speed); if (ps) g.speed = ps; }
     if (L.f.indexOf('windKec') > -1 && d.windKec !== '' && !/^\d{1,3}([.,]\d)?$/.test(d.windKec)) g.windKec = 'Isi angka kecepatan angin dalam knot, mis. 10.';
     this.ANGKA.forEach(function (k) { if (L.f.indexOf(k) > -1 && d[k] !== '' && !self.angkaOk(d[k])) g[k] = 'Isi angka (≥ 0), mis. 125 atau 6.5.'; });
     ['pnp', 'kend'].concat(this.GOL_KUNCI).forEach(function (k) { if (L.f.indexOf(k) > -1 && d[k] !== '' && !g[k] && !/^\d+$/.test(d[k])) g[k] = 'Harus bilangan bulat.'; });
-    if (L.f.indexOf('nm_ada') > -1 && d.nm_ada === 'YA' && E.mode !== 'koreksi') {
-      [['nm_tanggal', 'Tanggal kejadian'], ['nm_jam', 'Jam kejadian'], ['nm_lokasi', 'Lokasi'], ['nm_kategori', 'Kategori'], ['nm_potensi', 'Tingkat potensi']].forEach(function (w) { if (!d[w[0]]) g[w[0]] = w[1] + ' wajib diisi.'; });
-      if (d.nm_uraian.length < 10) g.nm_uraian = 'Ceritakan kejadiannya (minimal 10 karakter).';
-      if (d.nm_tindakan.length < 5) g.nm_tindakan = 'Tuliskan tindakan yang diambil.';
-      if (d.nm_tanggal && d.nm_tanggal > tglKini() && !g.nm_tanggal) g.nm_tanggal = 'Tanggal kejadian belum terjadi.';
-    }
     if (i === 0) {
       var nama = o.daftar.map(function (p) { return String(p.nama).toUpperCase(); });
       ['pelBerangkat', 'pelTiba'].forEach(function (k) { if (d[k] && !g[k] && nama.indexOf(d[k].toUpperCase()) < 0) g[k] = 'Pilih pelabuhan dari daftar' + (o.dariRute ? ' rute kapal' : '') + '.'; });
@@ -452,7 +411,7 @@ var Entri = {
     E.banner = '';
     var jalan = function (alasan) {
       var aksi = E.mode === 'koreksi' ? 'laporan.koreksi' : 'laporan.simpan';
-      var dk = Object.assign({}, d); self.NM_F.concat(['windArah', 'windKec']).forEach(function (k) { delete dk[k]; }); if (E.mode !== 'koreksi') dk.nearMiss = self.nmData(d);
+      var dk = Object.assign({}, d); ['windArah', 'windKec'].forEach(function (k) { delete dk[k]; });
       var payload = E.mode === 'koreksi' ? { id: E.id, data: dk, alasan: alasan } : { id: E.id || undefined, kirim: kirim, data: dk };
       var berikut = { idKapal: d.idKapal, tglBerangkat: d.tglTiba || d.tglBerangkat, unberth: '23:59', kecuali: '' };
       E.sibuk = true;
@@ -501,7 +460,7 @@ function kartuTerakhir(x) {
   return kep + '<div class="terakhir-rute"><b>KMP. ' + esc(r.namaKapal) + '</b><span>' + esc(r.pelBerangkat || '-') + ' ' + ikon('arrowR', 'k') + ' ' + esc(r.pelTiba || '-') + '</span></div><dl class="dl dl-terakhir">' +
     dd('Berangkat', fmt.tgl(r.tglBerangkat) + ' · ' + t(r.unberth)) + dd('Tiba', fmt.tgl(r.tglTiba) + ' · ' + t(r.jamTiba)) + dd('SBE', t(r.sbe)) + dd('Berth · FWE', t(r.berth) + ' · ' + t(r.fwe)) +
     dd('Sailing · Standby', fmt.durasi(r.sailing) + ' · ' + fmt.durasi(r.standby) + ' jam') + dd('Jarak', fmt.angka(r.jarak, 1) + ' NM') + dd('Course · Speed', t(String(r.course).replace(/[°⁰\s]/g, '')) + '° · ' + fmt.speed(r.speed) + ' knot') + dd('Wind', t(fmt.wind(r.wind))) +
-    dd('Sea · Weather', t(r.laut) + ' · ' + t(r.cuaca)) + dd('Penumpang', fmt.angka(r.pnp)) + dd('Kendaraan', fmt.angka(r.kend) + (gol ? '<br><small>' + gol + '</small>' : '')) + dd('Near Miss', t(r.nearMiss || 'Tidak ada')) +
+    dd('Sea · Weather', t(r.laut) + ' · ' + t(r.cuaca)) + dd('Penumpang', fmt.angka(r.pnp)) + dd('Kendaraan', fmt.angka(r.kend) + (gol ? '<br><small>' + gol + '</small>' : '')) +
     dd('ROB FO', L(r.robFO)) + dd('ROB FW', L(r.robFW)) + dd('ROB LO', L(r.robLO)) + dd('FO CONS', L(r.foCons)) + '</dl>' + (r.remarks ? '<p class="sub-sel" style="margin:12px 0 0">Remarks: ' + esc(r.remarks) + '</p>' : '') + '</div></section>';
 }
 
@@ -509,22 +468,25 @@ function kartuTerakhir(x) {
 function payloadDraft(periode) { return { periode: periode, hal: 1, per: 25, status: 'DRAFT' }; }
 Router.daftar('entry', {
   judul: 'Entry Data', kerangka: 'tabel',
-  muat: function () { var p = periodeKini(), d = [['laporan.list', payloadDraft(p)], ['laporan.list', payloadDraft(geserBulan(p, -1))]]; if (Sesi.me.peran === 'KAPAL') d.push(['laporan.terakhir', {}]); return d; },
+  muat: function () { var p = periodeKini(), d = [['laporan.list', payloadDraft(p)], ['laporan.list', payloadDraft(geserBulan(p, -1))]]; d.push(['near.list', { periode: periodeNear() }]); if (Sesi.me.peran === 'KAPAL') d.push(['laporan.terakhir', {}]); return d; },
   render: function (ctx) {
     var p = periodeKini();
     return Promise.all(this.muat().map(function (x) { return Q(x[0], x[1]); })).then(function (h) {
       if (ctx.basi()) return;
       var draft = h[0].rows.concat(h[1].rows).filter(function (r) { return r.dibuatOleh === Sesi.uid; });
-      var html = '<div class="kepala"><div><h1>Entry Data</h1><p>Isi laporan setelah kapal <b>tiba</b> di pelabuhan tujuan — gunakan data aktual, bukan estimasi.</p></div><div class="aksi"><button class="btn primer" type="button" data-aksi="baru">' + ikon('plus', 'k') + 'Laporan baru</button></div></div>';
-      if (h[2]) html += kartuTerakhir(h[2]);
-      html += '<div class="grid g-2"><section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('edit') + 'Cara mengisi</h2></div><div class="ki"><ol style="margin:0;padding-left:20px;display:grid;gap:8px;color:var(--teks-2)">' +
+      var html = '<div class="kepala"><div><h1>Entry Data</h1><p>Isi laporan setelah kapal <b>tiba</b> di pelabuhan tujuan — gunakan data aktual, bukan estimasi.</p></div><div class="aksi"><button class="btn garis" type="button" data-aksi="near-baru">' + ikon('shield', 'k') + 'Near Miss baru</button><button class="btn primer" type="button" data-aksi="baru">' + ikon('plus', 'k') + 'Laporan PTP baru</button></div></div>';
+      if (h[3]) html += kartuTerakhir(h[3]);
+      html += '<div class="grid g-2"><section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('edit') + 'Cara mengisi laporan PTP</h2></div><div class="ki"><ol style="margin:0;padding-left:20px;display:grid;gap:8px;color:var(--teks-2)">' +
         '<li><b style="color:var(--teks)">Rute</b> — pilih kapal, pelabuhan tolak dan tujuan (mengikuti rute kapal).</li><li><b style="color:var(--teks)">Waktu</b> — SBE, Unberth, Arr Time, Berth, FWE.</li><li><b style="color:var(--teks)">Navigasi &amp; cuaca</b> — course, speed (format 0.0), arah dan kecepatan angin, laut, cuaca.</li>' +
-        '<li><b style="color:var(--teks)">Muatan</b> — penumpang dan kendaraan per golongan.</li><li><b style="color:var(--teks)">BBM</b> — ROB, REC, TRANS untuk FO, FW, LO, plus estimasi pengisian FO berikutnya.</li><li><b style="color:var(--teks)">Keselamatan</b> — laporan Near Miss (minimal 1 per minggu).</li><li><b style="color:var(--teks)">Tinjau</b> — periksa hasil hitung otomatis lalu kirim.</li></ol></div></section>' +
+        '<li><b style="color:var(--teks)">Muatan</b> — penumpang dan kendaraan per golongan.</li><li><b style="color:var(--teks)">BBM</b> — ROB, REC, TRANS untuk FO, FW, LO, plus estimasi pengisian FO berikutnya.</li><li><b style="color:var(--teks)">Tinjau</b> — periksa hasil hitung otomatis lalu kirim.</li></ol></div></section>' +
         '<section class="kartu"><div class="kk tanpa-garis"><h2>' + ikon('file') + 'Draft saya</h2><span class="sub-sel">' + draft.length + ' draft</span></div>' +
         (draft.length ? '<div class="daftar-terbaru">' + draft.map(function (r) { return '<button type="button" class="item-terbaru" data-draft="' + esc(r.id) + '"><span class="ubin">' + ikon('pencil') + '</span><span class="isi"><b>KMP. ' + esc(r.namaKapal) + '</b><small>' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + ' · ' + fmt.tgl(r.tglBerangkat) + '</small></span><span class="status"><span class="teks-info">Lanjutkan</span></span></button>'; }).join('') + '</div>'
-          : kosong('Tidak ada draft', 'Draft yang Anda simpan muncul di sini.')) + '</section></div>';
+          : kosong('Tidak ada draft', 'Draft yang Anda simpan muncul di sini.')) + '</section></div>' + kartuNearMiss(h[2]);
       ctx.el.innerHTML = html;
       ctx.aksi('baru', function () { Entri.buka({}); });
+      ctx.aksi('near-baru', function () { NearMiss.buka(); });
+      ctx.on('change', '#nearPeriode', function (e, t) { HST.entry = HST.entry || {}; HST.entry.periodeNear = (t || e.target).value; Router.tampilkan({ redup: true }); });
+      ctx.on('click', '[data-near]', function (e, t) { var id = t.dataset.near, x = h[2].draft.concat(h[2].rows).filter(function (r) { return r.id === id; })[0]; if (!x) return; if (x.status === 'DRAFT') NearMiss.buka(x); else NearMiss.detail(x); });
       ctx.on('click', '[data-draft]', function (e, t) { Entri.buka({ id: t.dataset.draft }); });
       if (!ctx.ulang && !ctx.q.tutup) ctx.nanti(function () { Entri.buka(ctx.q.id ? { id: ctx.q.id } : {}); });
     });
