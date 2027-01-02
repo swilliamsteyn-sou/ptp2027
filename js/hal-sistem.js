@@ -70,14 +70,13 @@ Router.daftar('pengaturan', {
         simpanGoogle(b, v);
       });
       ctx.aksi('google-hapus', function (b) { konfirmasi({ judul: 'Matikan login Google?', pesan: 'Kru yang mendaftar dengan Google tidak dapat masuk sampai Client ID diisi lagi.', ok: 'Matikan', bahaya: true }).then(function (k) { if (k) simpanGoogle(b, '__HAPUS__'); }); });
+      var sambungFQ = function (b, v) { sibuk(b, T('fleetiq.sambung', { url: v })).then(function (x) { toast('sukses', x.pesan); Router.tampilkan({ diam: true }); }, galat); };
       ctx.aksi('fq-simpan', function (b) {
-        var url = $('#fqUrl', ctx.el).value.trim(), key = $('#fqKey', ctx.el).value.trim();
-        if (url && !/^https:\/\/\S+$/.test(url)) return toast('waspada', 'Alamat endpoint harus diawali https://');
-        if (!url && !key) return toast('info', 'Tidak ada perubahan.');
-        sibuk(b, T('rahasia.simpan', { kunci: 'FLEETIQ_URL', nilai: url }).then(function () { return T('rahasia.simpan', { kunci: 'FLEETIQ_API_KEY', nilai: key }); }))
-          .then(function () { toast('sukses', 'Pengaturan FleetIQ tersimpan aman di Script Properties.'); Router.tampilkan({ diam: true }); }, galat);
+        var v = $('#fqUrl', ctx.el).value.trim(); if (!/^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(v)) return toast('waspada', 'Alamat harus berakhiran /exec');
+        sambungFQ(b, v);
       });
-      ctx.aksi('fq-kirim', function (b) { sibuk(b, T('fleetiq.kirim', {})).then(function (x) { toast(x.gagal ? 'waspada' : 'sukses', 'Terkirim ' + x.terkirim + ', gagal ' + x.gagal + '.'); Router.tampilkan({ diam: true }); }, galat); });
+      ctx.aksi('fq-putus', function (b) { konfirmasi({ judul: 'Putuskan FleetIQ?', pesan: 'Near Miss baru akan menunggu di antrean sampai disambungkan lagi.', ok: 'Putuskan', bahaya: true }).then(function (k) { if (k) sambungFQ(b, ''); }); });
+      ctx.aksi('fq-kirim', function (b) { sibuk(b, T('fleetiq.kirim', {})).then(function (x) { toast(x.gagal ? 'waspada' : 'sukses', x.gagal ? (x.terkirim ? 'Terkirim ' + x.terkirim + ', gagal ' + x.gagal + '. ' : '') + (x.galat || '') : x.terkirim ? 'Terkirim ' + x.terkirim + ' laporan.' : 'Antrean kosong.'); Router.tampilkan({ diam: true }); }, galat); });
     });
   },
   google: function (d) {
@@ -89,15 +88,14 @@ Router.daftar('pengaturan', {
       '<div class="bilah-aksi"><button class="btn primer" data-aksi="google-simpan">' + ikon('save', 'k') + 'Simpan</button>' + (id ? '<button class="btn garis" data-aksi="google-hapus">Matikan</button>' : '') + '</div></div></section>';
   },
   fleetiq: function (f) {
-    f = f || { siap: false, url: {}, key: {}, hitung: {}, terbaru: [] };
+    f = f || { siap: false, url: '', hitung: {}, terbaru: [] };
     var h = f.hitung || {}, mini = function (l, n) { return '<div class="kartu mini"><small>' + l + '</small><b>' + fmt.angka(n || 0) + '</b></div>'; };
     return '<section class="kartu"><div class="kk"><h3>' + ikon('send') + ' Integrasi FleetIQ (Near Miss)</h3></div><div class="ki" style="display:grid;gap:14px">' +
-      '<div class="peringatan ' + (f.siap ? 'sukses' : 'info') + '">' + ikon(f.siap ? 'checkc' : 'info') + '<span>' + (f.siap ? 'Tersambung. Near Miss dari laporan terkirim dikirim otomatis ke FleetIQ setiap menit.' :
-        'Belum tersambung. Near Miss tetap tersimpan di aplikasi dan menunggu di antrean. Isi alamat endpoint dan API key dari FleetIQ di bawah, maka antrean terkirim otomatis.') + '</span></div>' +
+      '<div class="peringatan ' + (f.siap ? 'sukses' : 'info') + '">' + ikon(f.siap ? 'checkc' : 'info') + '<span>' + (f.siap ? 'Tersambung. Near Miss terkirim masuk otomatis ke FleetIQ (menu Safety Matter → Near Miss), biasanya dalam 1–2 menit.' :
+        'Belum tersambung. Near Miss tetap tersimpan di aplikasi dan menunggu di antrean. Isi alamat server FleetIQ di bawah, maka antrean terkirim otomatis.') + '</span></div>' +
       '<div class="strip">' + mini('Menunggu dikirim', h.ANTRI) + mini('Terkirim ke FleetIQ', h.TERKIRIM) + mini('Gagal (dicoba ulang)', h.GAGAL) + mini('Masih draft', h.DRAFT) + '</div>' +
-      '<div class="g-form"><div class="fld"><label for="fqUrl">Alamat endpoint API FleetIQ</label><input class="inp" id="fqUrl" autocomplete="off" placeholder="' + esc(f.url.ada ? f.url.samar : 'https://…') + '"><small class="bantu">' + (f.url.ada ? 'Sudah diisi. Kosongkan bila tidak ingin mengubah.' : 'Dari dokumen API FleetIQ.') + '</small></div>' +
-      '<div class="fld"><label for="fqKey">API key FleetIQ</label><input class="inp" id="fqKey" type="password" autocomplete="new-password" placeholder="' + esc(f.key.ada ? f.key.samar : 'API key') + '"><small class="bantu">Disimpan di Script Properties, tidak pernah ditampilkan utuh. Kosongkan bila tidak ingin mengubah; ketik __HAPUS__ untuk menghapus.</small></div></div>' +
-      '<div class="bilah-aksi"><button class="btn primer" data-aksi="fq-simpan">' + ikon('save', 'k') + 'Simpan</button>' + (f.siap ? '<button class="btn garis" data-aksi="fq-kirim">' + ikon('send', 'k') + 'Kirim antrean sekarang</button>' : '') + '</div>' +
+      '<div class="fld"><label for="fqUrl">Alamat server FleetIQ</label><input class="inp" id="fqUrl" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/…/exec" value="' + esc(f.url || '') + '"><small class="bantu">Alamat /exec aplikasi FleetIQ. Tidak perlu API key: FleetIQ membaca laporan langsung dari database aplikasi ini.</small></div>' +
+      '<div class="bilah-aksi"><button class="btn primer" data-aksi="fq-simpan">' + ikon('save', 'k') + 'Simpan & uji sambungan</button>' + (f.siap ? '<button class="btn garis" data-aksi="fq-kirim">' + ikon('send', 'k') + 'Kirim antrean sekarang</button><button class="btn garis" data-aksi="fq-putus">Putuskan</button>' : '') + '</div>' +
       (f.terbaru && f.terbaru.length ? '<p class="subjudul">Near Miss terbaru</p><div class="tblwrap"><table class="tbl"><thead><tr><th>Tanggal</th><th>Kapal</th><th>Kategori</th><th>Potensi</th><th>FleetIQ</th></tr></thead><tbody>' +
         f.terbaru.map(function (x) { return '<tr><td>' + fmt.tgl(x.tanggal) + ' ' + esc(x.jam) + '</td><td>KMP. ' + esc(x.namaKapal) + '</td><td>' + esc(x.kategori) + '</td><td>' + esc(x.potensi) + '</td><td title="' + esc(x.responKirim || '') + '">' + esc(x.statusKirim === 'TERKIRIM' ? 'Terkirim' : x.statusKirim === 'GAGAL' ? 'Gagal' : 'Menunggu') + '</td></tr>'; }).join('') +
         '</tbody></table></div>' : '<p style="margin:0;color:var(--teks-2)">Belum ada laporan Near Miss terkirim.</p>') + '</div></section>';
