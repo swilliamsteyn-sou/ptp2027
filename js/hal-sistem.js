@@ -45,12 +45,12 @@ Router.daftar('pengaturan', {
   muat: function () { return [['setelan.get', {}]]; },
   render: function (ctx) {
     var st = ctx.st, self = this; st.tab = st.tab || 'umum';
-    return Promise.all([Q('setelan.get', {}), st.tab === 'fleetiq' ? Q('fleetiq.status', {}) : null]).then(function (hs) {
+    return Promise.all([Q('setelan.get', {}), st.tab === 'fleetiq' ? Q('fleetiq.status', {}) : st.tab === 'google' ? Q('auth.konfig', {}, { ttl: 0 }) : null]).then(function (hs) {
       var d = hs[0], fq = hs[1];
       if (ctx.basi()) return;
       var html = '<div class="kepala"><div><h1>Pengaturan</h1><p>Pengaturan umum, parameter perhitungan, migrasi data lama, dan informasi sistem.</p></div></div>' +
-        tabBar(st.tab, [['umum', 'Umum & Parameter', 'settings'], ['migrasi', 'Migrasi Data Lama', 'database'], ['fleetiq', 'Integrasi FleetIQ', 'send'], ['sistem', 'Sistem', 'shield']]);
-      if (st.tab === 'umum') html += self.umum(d); else if (st.tab === 'migrasi') html += self.migrasi(st); else if (st.tab === 'fleetiq') html += self.fleetiq(fq); else html += self.sistem(d);
+        tabBar(st.tab, [['umum', 'Umum & Parameter', 'settings'], ['migrasi', 'Migrasi Data Lama', 'database'], ['google', 'Login Google', 'usercheck'], ['fleetiq', 'Integrasi FleetIQ', 'send'], ['sistem', 'Sistem', 'shield']]);
+      if (st.tab === 'umum') html += self.umum(d); else if (st.tab === 'migrasi') html += self.migrasi(st); else if (st.tab === 'fleetiq') html += self.fleetiq(fq); else if (st.tab === 'google') html += self.google(fq); else html += self.sistem(d);
       ctx.el.innerHTML = html;
       ctx.on('click', '[data-tab]', function (e, t) { st.tab = t.dataset.tab; Router.tampilkan({ diam: true }); });
       ctx.aksi('simpan-umum', function (b) {
@@ -62,6 +62,14 @@ Router.daftar('pengaturan', {
       ctx.aksi('hitung-ulang-semua', function (b) { self.hitungUlangSemua(ctx, b); });
       ctx.aksi('pindai', function (b) { self.pindai(ctx, b); });
       ctx.aksi('impor', function (b) { self.impor(ctx, b); });
+      var simpanGoogle = function (b, v) {
+        sibuk(b, T('rahasia.simpan', { kunci: 'GOOGLE_CLIENT_ID', nilai: v })).then(function () { Google._cek = 0; try { localStorage.setItem('ptp_gcid', v === '__HAPUS__' ? '' : v); } catch (e) { } toast('sukses', v === '__HAPUS__' ? 'Login Google dimatikan.' : 'Client ID tersimpan. Tombol Google kini tampil di layar masuk.'); Router.tampilkan({ diam: true }); }, galat);
+      };
+      ctx.aksi('google-simpan', function (b) {
+        var v = $('#gCid', ctx.el).value.trim(); if (!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)) return toast('waspada', 'Client ID harus berakhiran .apps.googleusercontent.com');
+        simpanGoogle(b, v);
+      });
+      ctx.aksi('google-hapus', function (b) { konfirmasi({ judul: 'Matikan login Google?', pesan: 'Kru yang mendaftar dengan Google tidak dapat masuk sampai Client ID diisi lagi.', ok: 'Matikan', bahaya: true }).then(function (k) { if (k) simpanGoogle(b, '__HAPUS__'); }); });
       ctx.aksi('fq-simpan', function (b) {
         var url = $('#fqUrl', ctx.el).value.trim(), key = $('#fqKey', ctx.el).value.trim();
         if (url && !/^https:\/\/\S+$/.test(url)) return toast('waspada', 'Alamat endpoint harus diawali https://');
@@ -71,6 +79,14 @@ Router.daftar('pengaturan', {
       });
       ctx.aksi('fq-kirim', function (b) { sibuk(b, T('fleetiq.kirim', {})).then(function (x) { toast(x.gagal ? 'waspada' : 'sukses', 'Terkirim ' + x.terkirim + ', gagal ' + x.gagal + '.'); Router.tampilkan({ diam: true }); }, galat); });
     });
+  },
+  google: function (d) {
+    var id = (d && d.googleClientId) || '', alamat = Google.alamatBalik();
+    return '<section class="kartu"><div class="kk"><h3>' + ikon('usercheck') + ' Login Google untuk akun Kapal</h3></div><div class="ki" style="display:grid;gap:14px">' +
+      '<div class="peringatan ' + (id ? 'sukses' : 'info') + '">' + ikon(id ? 'checkc' : 'info') + '<span>' + (id ? 'Aktif. Kru dapat mendaftar dan masuk dengan akun Google. Pendaftar baru muncul di User & Hak Akses → Menunggu Persetujuan.' : 'Belum aktif. Isi Client ID dari Google Cloud agar tombol Google tampil di layar masuk.') + '</span></div>' +
+      '<div class="fld"><label for="gCid">Client ID</label><input class="inp" id="gCid" autocomplete="off" spellcheck="false" placeholder="1234567890-abc….apps.googleusercontent.com" value="' + esc(id) + '"><small class="bantu">Bukan rahasia. Jangan menempelkan Client secret di sini.</small></div>' +
+      '<div class="fld"><label for="gAlamat">Authorized redirect URI (isi persis di Google Cloud)</label><input class="inp mono" id="gAlamat" readonly value="' + esc(alamat) + '" onfocus="this.select()"><small class="bantu">Google Auth Platform → Clients → Web application → Authorized redirect URIs. Garis miring di akhir harus ikut.</small></div>' +
+      '<div class="bilah-aksi"><button class="btn primer" data-aksi="google-simpan">' + ikon('save', 'k') + 'Simpan</button>' + (id ? '<button class="btn garis" data-aksi="google-hapus">Matikan</button>' : '') + '</div></div></section>';
   },
   fleetiq: function (f) {
     f = f || { siap: false, url: {}, key: {}, hitung: {}, terbaru: [] };

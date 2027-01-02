@@ -468,7 +468,7 @@ function kartuTerakhir(x) {
 function payloadDraft(periode) { return { periode: periode, hal: 1, per: 25, status: 'DRAFT' }; }
 Router.daftar('entry', {
   judul: 'Entry Data', kerangka: 'tabel',
-  muat: function () { var p = periodeKini(), d = [['laporan.list', payloadDraft(p)], ['laporan.list', payloadDraft(geserBulan(p, -1))]]; d.push(['near.list', { periode: periodeNear() }]); if (Sesi.me.peran === 'KAPAL') d.push(['laporan.terakhir', {}]); return d; },
+  muat: function () { var p = periodeKini(), d = [['laporan.list', payloadDraft(p)], ['laporan.list', payloadDraft(geserBulan(p, -1))]]; d.push(['near.list', { periode: periodeNear() }]); if (Sesi.me && Sesi.me.peran === 'KAPAL') d.push(['laporan.terakhir', {}]); return d; },
   render: function (ctx) {
     var p = periodeKini();
     return Promise.all(this.muat().map(function (x) { return Q(x[0], x[1]); })).then(function (h) {

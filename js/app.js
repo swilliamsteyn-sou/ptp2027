@@ -44,6 +44,76 @@ var Foto = {
   }
 };
 
+/* ---- v1.6.0: login & daftar dengan Google (khusus akun Kapal) ----
+   Tanpa pustaka luar: peramban dialihkan ke halaman Google, lalu kembali membawa ID token di bagian # alamat (tidak pernah terkirim ke server situs).
+   Token diperiksa penuh di backend. Tombol hanya tampil bila Super Admin sudah mengisi Client ID. */
+var Google = {
+  KUNCI: 'ptp_google', alamatBalik: function () { return location.origin + location.pathname.replace(/[^\/]*$/, ''); },
+  clientId: function () { try { return localStorage.getItem('ptp_gcid') || ''; } catch (e) { return ''; } },
+  wadah: function (teks, atas) {
+    return '<div data-google="' + (atas ? 'atas' : 'bawah') + '" style="display:grid;gap:12px" hidden><button class="btn garis" type="button" data-google-masuk style="height:46px">' + ikon('usercheck', 'k') + ' ' + esc(teks) + '</button>' +
+      '<small style="color:var(--teks-2)">Khusus <b>akun Kapal</b>: pilih akun Google, lalu pilih nama kapal. Akun aktif setelah disetujui Super Admin.</small>' + (atas ? '<div class="atau">atau isi formulir</div>' : '') + '</div>';
+  },
+  pasang: function (f) {
+    var tampil = function () { var ada = !!Google.clientId(); $$('[data-google]', f).forEach(function (w) { w.hidden = !ada; }); };
+    $$('[data-google-masuk]', f).forEach(function (b) { b.onclick = function () { Google.mulai(b); }; });
+    tampil();
+    if (Google._cek && Date.now() - Google._cek < 300000) return;
+    T('auth.konfig', {}, { diam: true }).then(function (d) { Google._cek = Date.now(); try { localStorage.setItem('ptp_gcid', d.googleClientId || ''); } catch (e) { } tampil(); }).catch(function () { });
+  },
+  acak: function () { var a = new Uint8Array(24); crypto.getRandomValues(a); return Array.prototype.map.call(a, function (x) { return ('0' + x.toString(16)).slice(-2); }).join(''); },
+  mulai: function (b) {
+    var s = { nonce: this.acak(), state: this.acak(), t: Date.now() };
+    try { localStorage.setItem(this.KUNCI, JSON.stringify(s)); } catch (e) { return toast('bahaya', 'Penyimpanan peramban diblokir. Matikan mode privat lalu coba lagi.'); }
+    b.classList.add('sibuk');
+    location.assign('https://accounts.google.com/o/oauth2/v2/auth?' + [['client_id', this.clientId()], ['redirect_uri', this.alamatBalik()], ['response_type', 'id_token'], ['scope', 'openid email profile'], ['nonce', s.nonce], ['state', s.state], ['prompt', 'select_account'], ['hl', 'id']]
+      .map(function (x) { return x[0] + '=' + encodeURIComponent(x[1]); }).join('&'));
+  },
+  baca: function () {
+    var h = location.hash; if (!/[#&](id_token|error)=/.test(h)) return null;
+    var q = {}; h.slice(1).split('&').forEach(function (x) { var i = x.indexOf('='); q[x.slice(0, i)] = decodeURIComponent(x.slice(i + 1).replace(/\+/g, ' ')); });
+    history.replaceState(null, '', location.pathname + location.search);          // token tidak tertinggal di alamat/riwayat
+    var s = null; try { s = JSON.parse(localStorage.getItem(this.KUNCI) || 'null'); localStorage.removeItem(this.KUNCI); } catch (e) { }
+    if (q.error) return { galat: q.error === 'access_denied' ? 'Login Google dibatalkan.' : 'Google menolak permintaan masuk. Hubungi Super Admin (' + q.error.slice(0, 40) + ').' };
+    if (!s || !q.state || s.state !== q.state || Date.now() - s.t > 1200000) return { galat: 'Sesi login Google tidak cocok atau kedaluwarsa. Tekan tombol Google sekali lagi.' };
+    return { token: q.id_token, nonce: s.nonce };
+  },
+  banner: function (jenis, ik, pesan) { var b = $('#bannerMasuk'); if (b) b.innerHTML = '<div class="peringatan ' + jenis + '">' + ikon(ik) + '<span>' + esc(pesan) + '</span></div>'; },
+  proses: function (x) {
+    if (x.galat) return this.banner('waspada', 'alert', x.galat);
+    var b = $('[data-google-masuk]'), f = $('#fMasuk'); this.banner('info', 'clock', 'Memeriksa akun Google…'); $$('button', f).forEach(function (e) { e.disabled = true; });
+    Data.hapusSemua();
+    T('auth.google', { kredensial: x.token, nonce: x.nonce }, { lengkap: true, sesudah: [['auth.boot', {}]] }).then(function (res) {
+      if (res.data.daftar) return Google.panelKapal(x, res.data);
+      return App.bukaSesi(res, res.data.me.email);
+    }).catch(function (er) {
+      if (b) $$('button', f).forEach(function (e) { e.disabled = false; });
+      Google.banner(er.code === 'PENDING' ? 'waspada' : 'bahaya', er.code === 'PENDING' ? 'clock' : 'xc', er.message);
+    });
+  },
+  /* Akun Google belum terdaftar → otomatis akun Kapal; kru tinggal memilih nama kapalnya */
+  panelKapal: function (x, d) {
+    var p = $('#panelKanan'); if (!p) return;
+    p.innerHTML = '<form class="form-masuk form-daftar" id="fGoogle" novalidate><div><button class="btn hantu kecil" type="button" data-ke="masuk" style="margin-left:-10px">' + ikon('chevL', 'k') + ' Kembali ke Masuk</button><h2 style="margin-top:6px">Pilih Kapal Anda</h2><p class="sub">Anda mendaftar sebagai <b>akun Kapal</b> dengan akun Google <b>' + esc(d.email) + '</b>.</p></div>' +
+      (d.ditolak ? '<div class="peringatan waspada">' + ikon('alert') + '<span>Pendaftaran Anda sebelumnya ditolak. Periksa nama kapal, lalu ajukan lagi.</span></div>' : '') + '<div id="bannerMasuk"></div>' +
+      '<div class="fld"><label for="gKapal">Nama kapal <span class="wajib">*</span></label><select class="inp" id="gKapal" name="idKapal">' + opsi(d.kapal.map(function (k) { return { id: k.id, nama: 'KMP. ' + k.nama + ' (' + k.cabang + ')' }; }), '', '— Pilih kapal —') + '</select></div>' +
+      '<div class="fld"><label for="gNama">Nama lengkap <span class="wajib">*</span></label><input class="inp" id="gNama" name="nama" autocomplete="name" maxlength="80" value="' + esc(d.nama) + '"></div>' +
+      '<div class="fld"><label for="gWA">Nomor WhatsApp</label><input class="inp" id="gWA" name="noWA" type="tel" autocomplete="tel" inputmode="tel" placeholder="0812xxxxxxxx" maxlength="20"></div>' +
+      '<button class="btn primer" type="submit" style="height:46px">' + ikon('userplus', 'k') + ' Kirim pendaftaran</button><small style="color:var(--teks-2)">Tidak perlu membuat kata sandi. Setelah disetujui Super Admin, masuk dengan tombol Google yang sama.</small></form>';
+    $('[data-ke=masuk]', p).onclick = function () { App.panelMasuk(); };
+    var f = $('#fGoogle');
+    f.onsubmit = function (e) {
+      e.preventDefault(); bersihkanGalat(f); $('#bannerMasuk').innerHTML = '';
+      var v = nilaiForm(f), g = {}; if (!v.idKapal) g.idKapal = 'Pilih kapal.'; if (!v.nama || v.nama.length < 3) g.nama = 'Nama lengkap minimal 3 huruf.';
+      if (Object.keys(g).length) return galatForm(f, g);
+      sibuk($('button[type=submit]', f), T('auth.google_daftar', { kredensial: x.token, nonce: x.nonce, idKapal: v.idKapal, nama: v.nama, noWA: v.noWA })).then(function () { App.selesaiDaftar(d.email); }, function (er) {
+        if (er.fields) galatForm(f, er.fields);
+        Google.banner('bahaya', 'alert', er.message);
+      });
+    };
+  }
+};
+
 var App = {
   pasangPrompt: null, _opsi: null, _bootCek: 0,
   namaUsaha: function () {
@@ -55,6 +125,7 @@ var App = {
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(function () { });
     window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); App.pasangPrompt = e; });
     window.addEventListener('hashchange', function () { if (Sesi.boot) { App.tutupLaci(); App.tutupPop(); Router.tampilkan(); } });
+    var balik = Google.baca();                                            // kembali dari halaman login Google (alamat langsung dibersihkan)
     var punyaSesi = Sesi.muat(), bootLama = punyaSesi ? Sesi.bootTersimpan() : null;
     if (punyaSesi && bootLama) {
       /* F5 / buka ulang PWA: 0 menunggu — gambar dari boot tersimpan, segarkan diam-diam */
@@ -67,7 +138,7 @@ var App = {
       App.setelahMasuk();
     } else if (punyaSesi) {
       Sesi.muatBoot().then(function () { App.tampilShell(); Router.tampilkan(); App.setelahMasuk(); }, function (er) { if (er.code !== 'AUTH_REQUIRED') App.tampilMasuk(er.message); });
-    } else App.tampilMasuk();
+    } else { App.tampilMasuk(); if (balik) Google.proses(balik); }
   },
 
   /* ---------------- layar masuk & Sign Up ---------------- */
@@ -91,10 +162,10 @@ var App = {
       '<div class="fld"><label for="mEmail">Email</label><input class="inp" id="mEmail" name="email" type="email" autocomplete="username" inputmode="email" placeholder="nama@perusahaan.co.id" value="' + esc(emailAwal || '') + '" required></div>' +
       '<div class="fld"><label for="mSandi">Kata sandi</label><div class="sandi-wrap"><input class="inp" id="mSandi" name="sandi" type="password" autocomplete="current-password" required><button type="button" data-lihat-sandi aria-label="Tampilkan kata sandi">' + ikon('eye') + '</button></div></div>' +
       '<button class="btn primer" type="submit" style="height:46px">' + ikon('lock', 'k') + ' Masuk</button>' +
-      '<div class="atau">atau</div>' +
+      '<div class="atau">atau</div>' + Google.wadah('Masuk / Daftar dengan Google') +
       '<button class="btn garis" type="button" data-ke="daftar" style="height:46px">' + ikon('userplus', 'k') + ' Daftar akun baru</button>' +
       '<small style="color:var(--teks-2)">Daftar untuk akun Kapal, Admin Cabang, atau Admin Regional — aktif setelah disetujui Super Admin. Lupa kata sandi? Hubungi Super Admin. Akses darurat: nama pengguna <code>darurat</code>.</small></form>';
-    var f = $('#fMasuk');
+    var f = $('#fMasuk'); Google.pasang(f);
     if (window.matchMedia && window.matchMedia('(min-width: 861px)').matches) setTimeout(function () { var e = $('#mEmail'); if (e) e.focus({ preventScroll: true }); }, 30);
     $('[data-ke=daftar]', f).onclick = function () { App.panelDaftar(); };
     App.pasangLihatSandi(f);
@@ -136,7 +207,7 @@ var App = {
   formDaftar: function (d) {
     var f = $('#fDaftar'), w = $('#isiDaftar'), peran = '';
     var daftarPeran = d.peran || [];
-    w.innerHTML = '<div style="display:grid;gap:14px">' +
+    w.innerHTML = '<div style="display:grid;gap:14px">' + Google.wadah('Daftar dengan Google', true) +
       '<div class="fld"><label for="dNama">Nama lengkap <span class="wajib">*</span></label><input class="inp" id="dNama" name="nama" autocomplete="name" maxlength="80" required></div>' +
       '<div class="baris-2"><div class="fld"><label for="dEmail">Email <span class="wajib">*</span></label><input class="inp" id="dEmail" name="email" type="email" autocomplete="email" inputmode="email" maxlength="120" required></div>' +
       '<div class="fld"><label for="dWA">Nomor WhatsApp</label><input class="inp" id="dWA" name="noWA" type="tel" autocomplete="tel" inputmode="tel" placeholder="0812xxxxxxxx" maxlength="20"></div></div>' +
@@ -147,7 +218,7 @@ var App = {
       '<div class="jebakan" aria-hidden="true"><label>Situs web<input name="situs" tabindex="-1" autocomplete="off"></label></div>' +
       '<button class="btn primer" type="submit" style="height:46px">' + ikon('userplus', 'k') + ' Kirim pendaftaran</button>' +
       '<small style="color:var(--teks-2)">Setelah dikirim, Super Admin akan memeriksa dan menyetujui akun Anda. Anda tidak dapat masuk sebelum disetujui.</small></div>';
-    App.pasangLihatSandi(f);
+    App.pasangLihatSandi(f); Google.pasang(f);
     var unit = $('#unitDaftar');
     var pilihRegional = function (nama) { return '<div class="fld"><label for="dReg">Regional <span class="wajib">*</span></label><select class="inp" id="dReg"' + (nama ? ' name="idRegional"' : '') + '>' + opsi(d.regional, '', '— Pilih regional —') + '</select></div>'; };
     var pilihCabang = function (nama) { return '<div class="fld"><label for="dCab">Cabang <span class="wajib">*</span></label><select class="inp" id="dCab"' + (nama ? ' name="idCabang"' : '') + '>' + opsi(d.cabang, '', '— Pilih cabang —') + '</select></div>'; };
@@ -196,16 +267,18 @@ var App = {
     Data.hapusSemua();
     var tebak = App.awalTersimpan(email), muat = Halaman[tebak] && Halaman[tebak].muat ? Halaman[tebak].muat({}) : [];      // data halaman awal ikut dalam 1 panggilan
     return T('auth.login', { email: email, sandi: sandi }, { lengkap: true, sesudah: [['auth.boot', {}]].concat(muat) }).then(function (res) {
-      Sesi.simpan(res.data.token, res.data.me);
-      var boot = res.sesudah && res.sesudah[0];
-      var lanjut = boot && boot.ok ? Promise.resolve(Sesi.terapkanBoot(boot.data)) : Sesi.muatBoot();
-      return lanjut.then(function () {
-        var awal = Sesi.awal(); App.simpanAwal(email, awal);
-        App.tampilShell();
-        if (location.hash !== '#/' + awal) history.replaceState(null, '', '#/' + awal);
-        Router.tampilkan(); App.setelahMasuk();
-        if (Sesi.me.harusGanti) setTimeout(function () { App.gantiSandi(true); }, 400);
-      });
+      return App.bukaSesi(res, email).then(function () { if (Sesi.me.harusGanti) setTimeout(function () { App.gantiSandi(true); }, 400); });
+    });
+  },
+  bukaSesi: function (res, email) {
+    Sesi.simpan(res.data.token, res.data.me);
+    var boot = res.sesudah && res.sesudah[0];
+    var lanjut = boot && boot.ok ? Promise.resolve(Sesi.terapkanBoot(boot.data)) : Sesi.muatBoot();
+    return lanjut.then(function () {
+      var awal = Sesi.awal(); App.simpanAwal(email, awal);
+      App.tampilShell();
+      if (location.hash !== '#/' + awal) history.replaceState(null, '', '#/' + awal);
+      Router.tampilkan(); App.setelahMasuk();
     });
   },
   keluar: function () { $$('.lapis').forEach(function (l) { l.remove(); }); Foto.hapus(); Sesi.hapus(); history.replaceState(null, '', '#/'); App.tampilMasuk('Anda telah keluar.'); },
@@ -276,7 +349,7 @@ var App = {
       '<div style="padding:10px 16px;border-bottom:1px solid var(--garis);font-size:13px;color:var(--teks-2)">' + pilPeran(me.peran, me.peranLabel) + (reg ? ' · ' + esc(reg) : '') + (cab ? ' · ' + esc(cab) : '') + (kapal ? ' · KMP. ' + esc(kapal) : '') + '</div>' +
       (!me.darurat ? '<button class="menu-btn" data-aksi="foto">' + ikon('camera') + 'Ubah foto profil</button>' : '') +
       '<button class="menu-btn" data-aksi="segarkan">' + ikon('refresh') + 'Muat ulang data</button>' +
-      (!me.darurat ? '<button class="menu-btn" data-aksi="ganti-sandi">' + ikon('key') + 'Ganti kata sandi</button>' : '') +
+      (!me.darurat && !me.tanpaSandi ? '<button class="menu-btn" data-aksi="ganti-sandi">' + ikon('key') + 'Ganti kata sandi</button>' : '') +
       '<button class="menu-btn" data-aksi="pasang">' + ikon('install') + 'Pasang aplikasi di perangkat</button>' +
       '<button class="menu-btn" data-aksi="keluar" style="color:var(--bahaya)">' + ikon('logout') + 'Keluar</button></div>');
   },
