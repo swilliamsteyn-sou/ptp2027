@@ -45,12 +45,12 @@ Router.daftar('laporan', {
         '<button class="btn hantu" data-aksi="reset" title="Reset filter">' + ikon('refresh', 'k') + 'Reset</button></div>';
       if (!d.rows.length) html += kosong('Tidak ada laporan', 'Ubah periode atau filter, atau buat laporan baru setelah kapal tiba.', Sesi.boleh('entry') ? '<button class="btn primer" data-aksi="baru">' + ikon('plus') + 'Buat laporan</button>' : '');
       else {
-        html += '<div class="tblwrap beku"><table class="tbl"><thead><tr><th>Berangkat</th><th>Kapal</th><th>Rute</th><th>Tiba</th><th class="num">Pnp</th><th class="num">Kend</th><th class="num">Jarak NM</th><th class="num">Sailing</th><th class="num">FO CONS</th><th class="num">FO/Jam</th><th>FO</th><th>Dikirim</th><th></th></tr></thead><tbody>' +
+        html += '<div class="tblwrap beku"><table class="tbl"><thead><tr><th>Berangkat</th><th>Kapal</th><th>Rute</th><th>Tiba</th><th class="num">Pnp</th><th class="num">Kend</th><th class="num">Jarak NM</th><th class="num">Sailing</th><th class="num">ROB FO</th><th class="num">FO CONS</th><th class="num">FO/Jam</th><th>FO</th><th>Dikirim</th><th></th></tr></thead><tbody>' +
           d.rows.map(function (r) {
             return '<tr class="klik" data-buka="' + esc(r.id) + '"><td class="num" style="white-space:nowrap">' + fmt.tgl(r.tglBerangkat) + '<div class="sub-sel">' + esc(r.unberth || r.sbe || '-') + '</div></td><td class="utama-sel">KMP. ' + esc(r.namaKapal) + '<div class="sub-sel">' + esc(namaRef('cabang', r.idCabang)) + '</div></td>' +
               '<td>' + esc(r.pelBerangkat || '-') + ' → ' + esc(r.pelTiba || '-') + '</td><td class="num">' + (r.tglTiba !== r.tglBerangkat ? fmt.tgl(r.tglTiba) + ' ' : '') + esc(r.jamTiba || r.berth || '-') + '</td>' +
               '<td class="num">' + fmt.angka(r.pnp) + '</td><td class="num">' + fmt.angka(r.kend) + '</td><td class="num">' + fmt.angka(r.jarak, 1) + '</td><td class="num">' + fmt.durasi(r.sailing) + '</td>' +
-              '<td class="num">' + fmt.angka(r.foCons, 0) + '</td><td class="num">' + fmt.angka(r.foJam, 1) + '</td><td>' + pilFO(r.statusFO) + '</td><td class="num" style="white-space:nowrap">' + fmt.kirim(r) + '</td>' +
+              '<td class="num">' + fmt.angka(r.robFO, 0) + '</td><td class="num">' + fmt.angka(r.foCons, 0) + '</td><td class="num">' + fmt.angka(r.foJam, 1) + '</td><td>' + pilFO(r.statusFO) + '</td><td class="num" style="white-space:nowrap">' + fmt.kirim(r) + '</td>' +
               '<td class="aksi">' + (r.status === 'DRAFT' && r.dibuatOleh === Sesi.uid ? '<button type="button" class="btn-aksi" data-edit="' + esc(r.id) + '" title="Lanjutkan draft" aria-label="Lanjutkan draft">' + ikon('pencil', 'k') + '</button>' : '<span class="btn-aksi" title="Lihat">' + ikon('eye', 'k') + '</span>') + '</td></tr>';
           }).join('') + '</tbody></table></div>' + paging(d.total, d.hal, d.per);
       }
