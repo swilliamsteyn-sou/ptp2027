@@ -11,6 +11,7 @@ self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) =>
 self.addEventListener('fetch', (e) => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== self.location.origin) return;            // GAS & sumber luar: langsung ke jaringan
+  if (u.pathname.endsWith('/privasi.html')) return;                                        // halaman biasa: jangan menimpa index.html di cache offline
   if (e.request.mode === 'navigate') {
     e.respondWith(fetch(e.request).then((r) => { const s = r.clone(); caches.open(CACHE).then((c) => c.put('./index.html', s)); return r; }).catch(() => caches.match('./index.html')));
     return;
